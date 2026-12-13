@@ -1,0 +1,4 @@
+The Raspberry Pi archive distributes Google's proprietary Widevine CDM.
+Its terms and copyright notices are included in the pinned libwidevinecdm0
+package under /usr/share/doc/libwidevinecdm0/. Use and redistribution are
+subject to those upstream terms.
