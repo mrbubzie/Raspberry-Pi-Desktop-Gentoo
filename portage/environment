@@ -1,0 +1,3 @@
+export ACCEPT_KEYWORDS="arm64 ~arm64"
+export ACCEPT_LICENSE="@FREE raspberrypi-widevine linux-fw-redistributable no-source-code Google-TOS"
+export BINPKG_FORMAT=gpkg

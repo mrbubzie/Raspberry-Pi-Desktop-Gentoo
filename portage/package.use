@@ -1,0 +1,10 @@
+# Desktop feature and ABI choices used by this bundle.
+gui-apps/rpd-gentoo python_single_target_python3_14
+sys-apps/dbus -systemd
+x11-misc/lightdm -systemd
+media-libs/mesa llvm vulkan video_cards_v3d video_cards_vc4
+gnome-base/gvfs fuse mtp gphoto2 nfs samba udisks
+media-video/pipewire sound-server bluetooth
+media-video/vlc ffmpeg pulseaudio
+net-misc/networkmanager bluetooth wifi
+dev-lang/python tk
