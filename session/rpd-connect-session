@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+config=${XDG_CONFIG_HOME:-$HOME/.config}/rpd-gentoo/connect-enabled
+manager=/usr/libexec/rpd-session-process
+case "$1" in
+    start)
+        [ -f "$config" ] || exit 0
+        [ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
+        "$manager" rpi-connect start
+        "$manager" rpi-connect-wayvnc start
+        ;;
+    stop)
+        "$manager" rpi-connect-wayvnc stop
+        "$manager" rpi-connect stop
+        ;;
+    status) exec "$manager" rpi-connect status ;;
+    *) exit 2 ;;
+esac

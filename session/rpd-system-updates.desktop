@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System Updates
+Comment=Update Gentoo ARM64 packages
+Exec=gui-updater
+TryExec=gui-updater
+Icon=system-software-update
+Categories=System;Settings;
+Terminal=false

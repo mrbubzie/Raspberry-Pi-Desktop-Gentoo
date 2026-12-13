@@ -1,0 +1,18 @@
+#!/bin/sh
+# An existing Gentoo user launches setup interactively from the menu.
+while choice=$(zenity --list --title='Raspberry Pi Desktop Setup' --height=360 \
+    --column=Setting 'Network' 'Display' 'Sound' 'Time zone' 'Default browser' 'Software updates'); do
+    case "$choice" in
+        'Network') nm-connection-editor ;;
+        'Display') rpcc ;;
+        'Sound') pavucontrol ;;
+        'Time zone')
+            if zone=$(awk '!/^#/ {print $3}' /usr/share/zoneinfo/zone1970.tab | zenity --list --title='Time zone' --column='Time zone'); then
+                /usr/bin/pkexec /usr/libexec/rpd-openrc-config timezone "$zone" ||
+                    zenity --error --text='The time zone could not be changed.'
+            fi
+            ;;
+        'Default browser') browser-choice ;;
+        'Software updates') gui-updater ;;
+    esac
+done

@@ -1,0 +1,74 @@
+#!/usr/bin/python
+"""Manage desktop processes inside the current Wayland session."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+
+programs = {
+    "pipewire": ["/usr/bin/pipewire"],
+    "pipewire-pulse": ["/usr/bin/pipewire", "-c", "pipewire-pulse.conf"],
+    "wireplumber": ["/usr/bin/wireplumber"],
+    "squeekboard": ["/usr/bin/squeekboard"],
+}
+name, action = sys.argv[1:]
+connect_names = {"rpi-connect", "rpi-connect-wayvnc"}
+if name not in programs.keys() | connect_names or action not in {"start", "stop", "status"}:
+    sys.exit(2)
+state = Path(os.environ["XDG_RUNTIME_DIR"]) / "rpd-gentoo"
+state.mkdir(mode=0o700, exist_ok=True)
+pidfile = state / f"{name}.pid"
+
+
+def start_time(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+
+
+with (state / f"{name}.lock").open("w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        pid, identity = pidfile.read_text().split()
+        pid = int(pid)
+        active = start_time(pid) == identity
+    except (FileNotFoundError, ValueError):
+        active = False
+    if action == "status":
+        sys.exit(0 if active else 1)
+    if action == "stop":
+        if active:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            for _ in range(20):
+                if start_time(pid) != identity:
+                    break
+                time.sleep(0.05)
+        pidfile.unlink(missing_ok=True)
+    elif not active:
+        if name in connect_names:
+            commands = json.loads(Path("/usr/share/rpd-gentoo/connect-commands.json").read_text())
+            values = {"t": os.environ["XDG_RUNTIME_DIR"], "h": str(Path.home()), "U": str(os.getuid()),
+                      "u": os.environ.get("USER", str(os.getuid())), "%": "%"}
+            command = [
+                os.path.expandvars(re.sub(r"%([thUu%])", lambda match: values[match[1]], arg))
+                for arg in commands[name]
+            ]
+            if name == "rpi-connect-wayvnc":
+                command = ["/usr/bin/rpi-connect-env", *command]
+        else:
+            command = programs[name]
+        with (state / f"{name}.log").open("wb") as log:
+            child = subprocess.Popen(command, start_new_session=True,
+                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        identity = start_time(child.pid)
+        if identity:
+            pidfile.write_text(f"{child.pid} {identity}\n")

@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <theme><name>PiXtrix</name></theme>
+  <keyboard>
+    <default />
+    <keybind key="W-r"><action name="Execute" command="gui-runcmd" /></keybind>
+    <keybind key="W-e"><action name="Execute" command="pcmanfm" /></keybind>
+    <keybind key="Print"><action name="Execute" command="gui-screenshot" /></keybind>
+    <keybind key="C-A-l"><action name="Execute" command="swaylock -c 182235" /></keybind>
+  </keyboard>
+</labwc_config>

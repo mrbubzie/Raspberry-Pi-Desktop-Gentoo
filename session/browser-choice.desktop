@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Default Browser
+Exec=browser-choice
+Icon=web-browser
+Terminal=false
+Categories=Settings;DesktopSettings;

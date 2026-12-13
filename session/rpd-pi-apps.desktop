@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pi-Apps (Gentoo ARM64)
+Comment=Browse and install Pi-Apps catalog entries from Gentoo ARM64
+Exec=rpd-pi-apps
+Icon=rpd-pi-apps
+Terminal=false
+Categories=System;PackageManager;

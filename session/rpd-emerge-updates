@@ -1,0 +1,25 @@
+#!/usr/bin/python
+"""Print Portage updates in the format consumed by the Raspberry Pi updater."""
+import os
+import re
+import subprocess
+import sys
+
+env = dict(os.environ, LC_ALL="C", TERM="dumb")
+result = subprocess.run(
+    ["/usr/bin/emerge", "--ignore-default-opts", "--color=n", "--pretend", "--quiet",
+     "--update", "--deep", "--newuse", "@world"],
+    env=env, capture_output=True, text=True,
+)
+if result.returncode:
+    print(result.stderr or result.stdout, file=sys.stderr)
+    sys.exit(1)
+
+for line in result.stdout.splitlines():
+    match = re.match(r"^\[(?:ebuild|binary)\s+([^\]]*)\]\s+(\S+)(?:\s+\[([^\]]+)\])?", line)
+    if not match or "U" not in match[1]:
+        continue
+    cpv = match[2].split("::", 1)[0].split(":", 1)[0]
+    package = re.fullmatch(r"(.+?)-([0-9][^/]*)", cpv)
+    if package:
+        print(f"{package[1]} {match[3] or 'installed'} -> {package[2]}")

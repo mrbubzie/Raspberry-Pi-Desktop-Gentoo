@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Screens
+Comment=Configure displays in Raspberry Pi Desktop
+Exec=rpcc screens
+TryExec=rpcc
+Icon=video-display
+Categories=Settings;DesktopSettings;

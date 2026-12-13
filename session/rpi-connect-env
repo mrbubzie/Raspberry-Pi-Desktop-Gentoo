@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pass the active labwc layout through to WayVNC.
+exec "$@"

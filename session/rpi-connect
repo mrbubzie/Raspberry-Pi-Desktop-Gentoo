@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+config=${XDG_CONFIG_HOME:-$HOME/.config}/rpd-gentoo/connect-enabled
+manager=/usr/libexec/rpd-connect-session
+case "${1:-}" in
+    on)
+        mkdir -p -- "${config%/*}"
+        touch -- "$config"
+        "$manager" start
+        printf '%s\n' 'Raspberry Pi Connect is enabled for Raspberry Pi Desktop.'
+        ;;
+    off)
+        rm -f -- "$config"
+        if [ -n "${XDG_RUNTIME_DIR:-}" ]; then "$manager" stop; fi
+        ;;
+    status)
+        if [ -f "$config" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && "$manager" status; then
+            exec /usr/libexec/rpd-rpi-connect "$@"
+        fi
+        printf '%s\n' 'Raspberry Pi Connect is stopped.'
+        ;;
+    *) exec /usr/libexec/rpd-rpi-connect "$@" ;;
+esac

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+browser=$(zenity --list --title='Default browser' --column=Browser Firefox Chromium)
+case "$browser" in
+    Firefox) exec xdg-settings set default-web-browser firefox.desktop ;;
+    Chromium) exec xdg-settings set default-web-browser rpd-chromium.desktop ;;
+esac

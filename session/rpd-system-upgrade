@@ -1,0 +1,11 @@
+#!/bin/sh
+sudo /usr/bin/emerge --sync && sudo /usr/bin/emerge --ask --update --deep --newuse @world
+status=$?
+if [ "$status" -eq 0 ]; then
+    wfpanelctl updater check
+else
+    printf '\nSystem upgrade exited with status %s. See Portage output above.\n' "$status"
+fi
+printf '\nPress Enter to close. '
+read -r answer
+exit "$status"

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+runtime=${XDG_RUNTIME_DIR:?}
+[ -r "$runtime/rpd-gentoo/environment" ] || exit 1
+# This file is written and read by the session user.
+. "$runtime/rpd-gentoo/environment"
+nohup "$@" </dev/null >/dev/null 2>&1 &

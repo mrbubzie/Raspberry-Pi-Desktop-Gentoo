@@ -1,0 +1,165 @@
+#!/usr/bin/python
+# SPDX-License-Identifier: GPL-3.0-or-later
+import json
+import re
+
+import portage
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+DATA = Path("/usr/share/rpd-pi-apps")
+EMERGE = "/usr/bin/emerge"
+ATOM = re.compile(r"[a-z0-9][a-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._+-]*")
+RECOMMENDED = (
+    ("Claws Mail", "mail-client/claws-mail", "Mail client"),
+    ("LibreOffice", "app-office/libreoffice", "Office suite"),
+    ("Orca", "app-accessibility/orca", "Screen reader"),
+    ("KiCad", "sci-electronics/kicad", "Electronic design tools"),
+)
+
+
+def load_catalog():
+    return json.loads((DATA / "catalog.json").read_text())
+
+
+def apps_for(mode):
+    if mode == "catalog":
+        return load_catalog()
+    if mode == "recommended":
+        return [
+            {"name": name, "package": atom, "description": desc, "category": ""}
+            for name, atom, desc in RECOMMENDED
+        ]
+    atoms = portage.db["/"]["porttree"].dbapi.cp_all()
+    return [
+        {"name": atom, "package": atom, "description": atom, "category": ""}
+        for atom in atoms
+    ]
+
+
+def package_command(action, package):
+    if not ATOM.fullmatch(package):
+        raise ValueError(f"Invalid package atom: {package}")
+    if action == "install":
+        return [EMERGE, "--ask", "--noreplace", package]
+    if action == "remove":
+        return [EMERGE, "--ask", "--deselect", package]
+    raise ValueError(f"Unknown action: {action}")
+
+
+def transact(action, package):
+    command = package_command(action, package)
+    status = subprocess.run(["/usr/bin/sudo", *command]).returncode
+    if not status and action == "remove":
+        status = subprocess.run(["/usr/bin/sudo", EMERGE, "--ask", "--depclean", package]).returncode
+    if status:
+        print(f"Portage exited with status {status}.")
+    try:
+        input("Press Enter to close. ")
+    except EOFError:
+        pass
+    return status
+
+
+def open_catalog(apps, title):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GdkPixbuf, Gtk, Pango
+
+    window = Gtk.Window(title=title)
+    window.set_icon_name("rpd-pi-apps")
+    window.set_default_size(430, 310)
+    window.connect("destroy", Gtk.main_quit)
+    contents = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=8)
+    window.add(contents)
+    search = Gtk.SearchEntry(placeholder_text="Search apps")
+    contents.pack_start(search, False, False, 0)
+
+    model = Gtk.ListStore(GdkPixbuf.Pixbuf, str, str, str)
+    filtered = model.filter_new()
+    filtered.set_visible_func(lambda rows, row, *_: search.get_text().casefold() in
+                              (rows[row][1] + " " + rows[row][3]).casefold())
+    search.connect("search-changed", lambda *_: filtered.refilter())
+    listing = Gtk.TreeView(model=filtered, headers_visible=False)
+    listing.append_column(Gtk.TreeViewColumn("", Gtk.CellRendererPixbuf(), pixbuf=0))
+    name_cell = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
+    name_column = Gtk.TreeViewColumn("App", name_cell, text=1)
+    name_column.set_expand(True)
+    listing.append_column(name_column)
+    listing.append_column(Gtk.TreeViewColumn("Status", Gtk.CellRendererText(), text=2))
+    scroll = Gtk.ScrolledWindow()
+    scroll.add(listing)
+    contents.pack_start(scroll, True, True, 0)
+
+    description = Gtk.Label(xalign=0, wrap=True, lines=2,
+                            ellipsize=Pango.EllipsizeMode.END)
+    contents.pack_start(description, False, False, 0)
+    buttons = Gtk.ButtonBox(layout_style=Gtk.ButtonBoxStyle.END, spacing=6)
+    install = Gtk.Button(label="Install")
+    remove = Gtk.Button(label="Remove")
+    contents.pack_start(buttons, False, False, 0)
+    buttons.add(install)
+    buttons.add(remove)
+
+    by_name = {app["name"]: app for app in apps}
+    installed = set()
+    selection = listing.get_selection()
+
+    def selected():
+        rows, row = selection.get_selected()
+        return by_name[rows[row][1]] if row is not None else None
+
+    def update_buttons(*_):
+        app = selected()
+        present = app is not None and app["package"] in installed
+        install.set_sensitive(app is not None and not present)
+        remove.set_sensitive(present)
+        description.set_text(app["description"] if app else "Select an app.")
+
+    def refresh(*_):
+        installed.clear()
+        installed.update(portage.db["/"]["vartree"].dbapi.cp_all())
+        for row in model:
+            row[2] = "Installed" if by_name[row[1]]["package"] in installed else ""
+        update_buttons()
+        return False
+
+    def launch(_button, action):
+        app = selected()
+        if app:
+            command = shlex.join(["/usr/bin/rpd-pi-apps", "--transaction", action, app["package"]])
+            subprocess.Popen(["/usr/bin/lxterminal", "-t", f"Pi-Apps — {app['name']}", "-e", command])
+
+    for app in sorted(apps, key=lambda entry: entry["name"].casefold()):
+        icon = (GdkPixbuf.Pixbuf.new_from_file_at_scale(str(DATA / app["icon"]), 24, 24, True)
+                if "icon" in app else None)
+        model.append([icon, app["name"], "", app["category"]])
+    selection.connect("changed", update_buttons)
+    install.connect("clicked", launch, "install")
+    remove.connect("clicked", launch, "remove")
+    window.connect("focus-in-event", refresh)
+    refresh()
+    window.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    options = {
+        (): ("catalog", "Pi-Apps (Gentoo ARM64)"),
+        ("--recommended",): ("recommended", "Recommended Software"),
+        ("--packages",): ("packages", "Portage Package Browser"),
+    }
+    arguments = tuple(sys.argv[1:])
+    if arguments == ("--check-catalog",):
+        apps = load_catalog()
+        assert apps and all(ATOM.fullmatch(app["package"]) and (DATA / app["icon"]).is_file()
+                            for app in apps)
+    elif len(arguments) == 3 and arguments[0] == "--transaction":
+        raise SystemExit(transact(*arguments[1:]))
+    elif arguments in options:
+        mode, title = options[arguments]
+        open_catalog(apps_for(mode), title)
+    else:
+        raise SystemExit("Invalid arguments")

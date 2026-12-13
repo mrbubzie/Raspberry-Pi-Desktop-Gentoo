@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Clone an unmounted whole microSD or USB disk to an equal-size disk."""
+import argparse
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+from contextlib import ExitStack
+
+COLUMNS = "PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,MAJ:MIN,LOG-SEC,MOUNTPOINTS"
+
+
+def disks():
+    raw = subprocess.check_output(
+        ["lsblk", "--json", "--bytes", "--tree", "--output", COLUMNS], text=True
+    )
+    return {d["path"]: d for d in json.loads(raw)["blockdevices"] if d["type"] == "disk"}
+
+
+def busy(disk):
+    return any(disk.get("mountpoints") or ()) or any(busy(d) for d in disk.get("children", ()))
+
+
+def describe(disk):
+    detail = " ".join(x for x in (disk["model"], disk["serial"]) if x)
+    return f'{disk["path"]:<19} {disk["size"]:>14,} bytes  {detail}'
+
+
+def check_pair(source, target):
+    if source["maj:min"] == target["maj:min"]:
+        raise ValueError("Choose two different disks.")
+    if not (target["rm"] or target["tran"] in {"usb", "mmc"}):
+        raise ValueError("The destination must be removable, USB or microSD.")
+    if target["ro"] or busy(source) or busy(target):
+        raise ValueError("Unmount both disks and choose a writable destination.")
+    if source["size"] <= 0 or source["size"] != target["size"] or source["log-sec"] != target["log-sec"]:
+        raise ValueError("Choose disks with the same byte size and logical sector size.")
+
+
+def open_disk(disk, mode):
+    fd = os.open(disk["path"], mode | os.O_EXCL | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        identity = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+        if not stat.S_ISBLK(info.st_mode) or identity != disk["maj:min"]:
+            raise ValueError("The selected device changed.")
+        if os.lseek(fd, 0, os.SEEK_END) != disk["size"]:
+            raise ValueError("The selected device size changed.")
+        os.lseek(fd, 0, os.SEEK_SET)
+        return os.fdopen(fd, "rb" if mode == os.O_RDONLY else "r+b", buffering=0)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def copy_and_verify(reader, writer, size):
+    checksum = hashlib.sha256()
+    remaining = size
+    chunk_size = 8 * 1024 * 1024
+    while remaining:
+        chunk = reader.read(min(remaining, chunk_size))
+        if not chunk:
+            raise IOError("Unexpected end of source disk.")
+        checksum.update(chunk)
+        pending = memoryview(chunk)
+        while pending:
+            written = writer.write(pending)
+            if not written:
+                raise IOError("Destination write did not complete.")
+            pending = pending[written:]
+        remaining -= len(chunk)
+        print(f"\rCopied {(size - remaining) * 100 // size:3d}%", end="", flush=True)
+    os.fsync(writer.fileno())
+    print("\nVerifying the destination...")
+    writer.seek(0)
+    copied = hashlib.sha256()
+    remaining = size
+    while remaining:
+        chunk = writer.read(min(remaining, chunk_size))
+        if not chunk:
+            raise IOError("Unexpected end of destination disk.")
+        copied.update(chunk)
+        remaining -= len(chunk)
+    if checksum.digest() != copied.digest():
+        raise IOError("Source and destination checksums differ.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true", help="List whole disks without making changes.")
+    args = parser.parse_args()
+    available = disks()
+    for disk in available.values():
+        print(describe(disk))
+    if args.list:
+        return
+    if os.geteuid() != 0:
+        parser.exit(1, "Run sudo piclone to copy disks.\n")
+    try:
+        source = available[input("Source disk path: ").strip()]
+        target = available[input("Destination disk path: ").strip()]
+        check_pair(source, target)
+        print(f"Source      {describe(source)}\nDestination {describe(target)}")
+        token = "ERASE " + target["path"]
+        if input(f"Type {token} to overwrite the destination: ") != token:
+            return
+        current = disks()
+        if any(current.get(d["path"]) != d for d in (source, target)):
+            raise ValueError("A selected disk changed. Start the copy again.")
+        with ExitStack() as stack:
+            reader = stack.enter_context(open_disk(source, os.O_RDONLY))
+            writer = stack.enter_context(open_disk(target, os.O_RDWR))
+            copy_and_verify(reader, writer, source["size"])
+        print("Copy verified. Remove one copy before mounting the other.")
+    except (KeyError, OSError, ValueError, KeyboardInterrupt, EOFError) as error:
+        parser.exit(1, f"Copy stopped. If writing began, the destination is incomplete. {error}\n")
+
+
+if __name__ == "__main__":
+    main()

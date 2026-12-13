@@ -1,0 +1,269 @@
+#!/usr/bin/python
+"""Keep the desktop or wallpaper running as Control Centre changes its mode."""
+
+from configparser import ConfigParser, Error as ConfigError
+from pathlib import Path
+import os
+import pwd
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import warnings
+
+config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+socket = runtime / os.environ["WAYLAND_DISPLAY"]
+pcmanfm = config / "pcmanfm/default"
+greeter_data_dir = os.environ.get("XDG_GREETER_DATA_DIR")
+if not greeter_data_dir:
+    candidate = Path("/var/lib/lightdm-data") / pwd.getpwuid(os.getuid()).pw_name
+    if candidate.is_dir() and not candidate.is_symlink() and candidate.stat().st_uid == os.getuid():
+        greeter_data_dir = candidate
+
+
+def read_config(*paths):
+    settings = ConfigParser(interpolation=None, strict=False)
+    settings.read(paths)
+    return settings
+
+
+def replace_config(path, text):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+        file.write(text)
+    Path(file.name).replace(path)
+
+
+def prepare_config():
+    gtk = config / "gtk-3.0/settings.ini"
+    gtk.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with gtk.open("x") as file:
+            with open("/etc/xdg/rpd-gentoo/gtk-3.0/settings.ini") as defaults:
+                shutil.copyfileobj(defaults, file)
+    except FileExistsError:
+        pass
+
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    input_marker = state / "rpd-gentoo/handheld-defaults-v2"
+    if not input_marker.exists():
+        panel = config / "wf-panel-pi/wf-panel-pi.ini"
+        if panel.is_file() and not panel.is_symlink():
+            text = panel.read_text()
+            section = re.search(r"(?ms)^\[panel\][ \t]*\n.*?(?=^\[|\Z)", text)
+            if section:
+                contents = re.sub(
+                    r"(?m)^(launchers[ \t]*=[ \t]*)([^\n]*)",
+                    lambda match: match[1] + " ".join(
+                        item.removesuffix(".desktop") for item in match[2].split()
+                    ),
+                    section[0],
+                )
+                # Migrate the old kit's default layout and preserve customized widget lists.
+                contents = re.sub(
+                    r"(?m)^(widgets_left[ \t]*=[ \t]*)nmenu spacing4 launchers spacing4 window-list$",
+                    r"\g<1>smenu spacing4 launchers spacing4 window-list",
+                    contents,
+                )
+                if contents != section[0]:
+                    replace_config(panel, text[:section.start()] + contents + text[section.end():])
+        preferences = pcmanfm / "pcmanfm.conf"
+        if preferences.is_file() and not preferences.is_symlink():
+            text = preferences.read_text()
+            section = re.search(r"(?ms)^\[config\][ \t]*\n.*?(?=^\[|\Z)", text)
+            if section:
+                contents = re.sub(r"(?m)^(single_click[ \t]*=[ \t]*)0$", r"\g<1>1", section[0])
+                if contents != section[0]:
+                    replace_config(preferences, text[:section.start()] + contents + text[section.end():])
+        input_marker.parent.mkdir(parents=True, exist_ok=True)
+        input_marker.touch()
+
+    appearance_marker = state / "rpd-gentoo/sunrise-v1"
+    if not appearance_marker.exists():
+        for path in [pcmanfm / "pcmanfm.conf", *pcmanfm.glob("desktop-items-*.conf")]:
+            if path.is_symlink() or not path.is_file():
+                continue
+            text = path.read_text()
+            updated = re.sub(
+                r"(?m)^(wallpaper(?:\d*)[ \t]*=[ \t]*)/usr/share/rpd-wallpaper/coast\.jpg$",
+                r"\g<1>/usr/share/rpd-wallpaper/sunrise.jpg",
+                text,
+            )
+            if text != updated:
+                replace_config(path, updated)
+        appearance_marker.parent.mkdir(parents=True, exist_ok=True)
+        appearance_marker.touch()
+
+    marker = state / "rpd-gentoo/desktop-margin-v3"
+    if marker.exists():
+        return
+    preferences = pcmanfm / "pcmanfm.conf"
+    if preferences.is_file() and not preferences.is_symlink():
+        text = preferences.read_text()
+        section = re.search(r"(?ms)^\[ui\][ \t]*\n.*?(?=^\[|\Z)", text)
+        if section:
+            contents = re.sub(r"(?m)^(big_icon_size[ \t]*=[ \t]*)48$", r"\g<1>32", section[0])
+            if contents != section[0]:
+                replace_config(preferences, text[:section.start()] + contents + text[section.end():])
+    for path in pcmanfm.glob("desktop-items-*.conf"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        text = path.read_text()
+        section = re.search(r"(?ms)^\[\*\][ \t]*\n.*?(?=^\[|\Z)", text)
+        if not section:
+            continue
+        contents = section[0]
+        margin = re.search(r"(?m)^tmargin[ \t]*=[ \t]*(.*)$", contents)
+        if not margin:
+            contents = contents.replace("\n", "\ntmargin=56\n", 1)
+        elif not re.fullmatch(r"[0-9]+", margin[1]) or int(margin[1]) < 56:
+            contents = contents[:margin.start()] + "tmargin=56" + contents[margin.end():]
+        contents = re.sub(r"(?m)^desktop_font[ \t]*=[ \t]*$", "desktop_font=Nunito Sans 10", contents)
+        if contents != section[0]:
+            replace_config(path, text[:section.start()] + contents + text[section.end():])
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
+def wallpaper_output():
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+
+    # Match the monitor numbering and connector name used by PCManFM and rpcc.
+    initialized, _ = Gdk.init_check([])
+    screen = Gdk.Screen.get_default() if initialized else None
+    if screen is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return screen.get_monitor_plug_name(0)
+    return None
+
+
+def wallpaper_settings(output):
+    from gi.repository import GLib
+
+    default = Path("/etc/xdg/pcmanfm/default/desktop-items-0.conf")
+    profile = pcmanfm / "desktop-items-0.conf"
+    settings = read_config("/etc/xdg/pcmanfm/default/pcmanfm.conf", pcmanfm / "pcmanfm.conf")
+    if not settings.getboolean("ui", "common_bg", fallback=False):
+        if output and re.fullmatch(r"[A-Za-z0-9_.-]+", output):
+            per_output = pcmanfm / f"desktop-items-{output}.conf"
+            if per_output.is_file():
+                profile = per_output
+
+    # PCManFM uses GKeyFile. Match its escaping for paths with spaces, etc.
+    wallpaper = {}
+    for path in (default, profile):
+        if not path.is_file():
+            continue
+        values = GLib.KeyFile()
+        try:
+            values.load_from_file(str(path), GLib.KeyFileFlags.NONE)
+        except GLib.Error as error:
+            raise ValueError(f"{path}: {error.message}") from error
+        if not values.has_group("*"):
+            continue
+        keys, _ = values.get_keys("*")
+        for key in ("wallpaper_mode", "wallpaper", "desktop_bg", "wallpaper_common", "wallpaper0"):
+            if key in keys:
+                wallpaper[key] = values.get_string("*", key)
+    if wallpaper.get("wallpaper_common") in {"false", "0"} and wallpaper.get("wallpaper0"):
+        wallpaper["wallpaper"] = wallpaper["wallpaper0"]
+    return wallpaper
+
+
+def sync_greeter_wallpaper(previous, output):
+    if not greeter_data_dir:
+        return previous
+    from PIL import Image, ImageColor
+    from gi.repository import GLib
+
+    destination = Path(greeter_data_dir) / "rpd-wallpaper.jpg"
+    tmp = None
+    try:
+        settings = wallpaper_settings(output)
+        mode = settings.get("wallpaper_mode", "crop")
+        if mode == "color":
+            colour = settings.get("desktop_bg", "#161d29")
+            signature = ("color", colour)
+        else:
+            source = Path(settings.get("wallpaper", "/usr/share/rpd-wallpaper/sunrise.jpg"))
+            stat = source.stat()
+            signature = (source, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        if signature == previous and destination.is_file():
+            return previous
+        if mode == "color":
+            image = Image.new("RGB", (2, 2), ImageColor.getrgb(colour))
+        else:
+            with Image.open(source) as wallpaper:
+                wallpaper.thumbnail((1920, 1920))
+                image = wallpaper.convert("RGB")
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as file:
+            tmp = Path(file.name)
+            image.save(file, format="JPEG", quality=92)
+        tmp.chmod(0o644)
+        tmp.replace(destination)
+        return signature
+    except (OSError, ValueError, ConfigError, GLib.Error, Image.DecompressionBombError):
+        return previous
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def desktop_command(output):
+    settings = read_config("/etc/xdg/pcmanfm/default/pcmanfm.conf", pcmanfm / "pcmanfm.conf")
+    if settings.get("ui", "use_swaybg", fallback="0") not in {"1", "true"}:
+        return ["pcmanfm", "--desktop", "--profile=default"]
+    wallpaper = wallpaper_settings(output)
+    mode = wallpaper.get("wallpaper_mode", "crop")
+    colour = wallpaper.get("desktop_bg", "#161d29")
+    if mode == "color":
+        return ["swaybg", "--color", colour]
+    image = wallpaper.get("wallpaper", "/usr/share/rpd-wallpaper/sunrise.jpg")
+    if not Path(image).is_file():
+        image = "/usr/share/rpd-wallpaper/sunrise.jpg"
+    mode = {"crop": "fill", "fit": "fit", "stretch": "stretch",
+            "center": "center", "tile": "tile"}.get(mode, "fill")
+    return ["swaybg", "--mode", mode, "--image", image]
+
+
+def run_desktop():
+    stopping = False
+
+    def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    published_wallpaper = None
+    output = wallpaper_output()
+    desktop = None
+    try:
+        while not stopping and socket.is_socket():
+            published_wallpaper = sync_greeter_wallpaper(published_wallpaper, output)
+            if desktop is None or desktop.poll() is not None:
+                desktop = subprocess.Popen(desktop_command(output))
+            time.sleep(0.5)
+    finally:
+        # PCManFM can flush its final settings as it exits.
+        if desktop is not None and desktop.poll() is None:
+            desktop.terminate()
+            try:
+                desktop.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                desktop.kill()
+                desktop.wait()
+        sync_greeter_wallpaper(published_wallpaper, output)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--prepare"]:
+        prepare_config()
+    else:
+        run_desktop()

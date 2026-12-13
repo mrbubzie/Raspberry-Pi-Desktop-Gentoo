@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+test "$(id -u)" -eq 0
+[ "$#" -eq 0 ] || exit 2
+exec /usr/bin/emerge --update --deep --newuse @world

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+mode_file="${XDG_CONFIG_HOME:-$HOME/.config}/rpd-gentoo/osk-mode"
+mode=auto
+if [ -r "$mode_file" ]; then
+    read -r mode < "$mode_file" || mode=auto
+fi
+
+touchscreen_present() {
+    for device in /dev/input/event*; do
+        [ -c "$device" ] || continue
+        if udevadm info --query=property --name="$device" 2>/dev/null |
+            grep -qx 'ID_INPUT_TOUCHSCREEN=1'; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [ "$mode" = on ] || { [ "$mode" = auto ] && touchscreen_present; }; then
+    gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+    exec /usr/libexec/rpd-session-process squeekboard start
+else
+    exec /usr/libexec/rpd-session-process squeekboard stop
+fi

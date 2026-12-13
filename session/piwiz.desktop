@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Raspberry Pi Desktop Setup
+Comment=Configure the desktop on an existing Gentoo ARM64 installation
+Exec=piwiz
+Icon=preferences-system
+Terminal=false
+Categories=Settings;DesktopSettings;
+NoDisplay=true

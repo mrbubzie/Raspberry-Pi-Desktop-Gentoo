@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $(id -u) != 0 || ! -t 0 ]]; then
+  printf '%s\n' 'Run from an interactive root console.' >&2
+  exit 1
+fi
+read -r -p 'New local username: ' username
+if [[ ! $username =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || getent passwd "$username" >/dev/null; then
+  printf '%s\n' 'Choose an unused local username with lowercase letters, digits, hyphens or underscores.' >&2
+  exit 1
+fi
+if [[ -e /home/$username || -L /home/$username ]]; then
+  printf '%s\n' 'That home directory already exists. The account was not created.' >&2
+  exit 1
+fi
+read -r -p 'Create a standard account with a new home directory? Type yes: ' confirmation
+[[ $confirmation == yes ]] || exit 0
+useradd --create-home --user-group --shell /bin/bash -- "$username"
+if ! passwd "$username"; then
+  printf 'The account is locked. Use passwd %s to finish.\n' "$username" >&2
+  exit 1
+fi
+runuser -u "$username" -- sh -c '
+  mkdir -p "$HOME/.config/rpd-gentoo"
+  touch "$HOME/.config/rpd-gentoo/setup-on-login"
+'
+printf 'Sign in as %s and choose Raspberry Pi Desktop. Desktop Setup is available from raspi-config.\n' "$username"

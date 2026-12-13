@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Raspberry Pi Software Configuration
+Comment=Configure common Raspberry Pi firmware interfaces
+Exec=sudo /usr/bin/raspi-config
+Icon=preferences-system
+Terminal=true
+Categories=Settings;HardwareSettings;

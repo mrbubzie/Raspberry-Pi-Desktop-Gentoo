@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    show) hidden=false ;;
+    hide) hidden=true ;;
+    *) exit 2 ;;
+esac
+applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p -- "$applications"
+temp=$(mktemp "$applications/.piwiz.XXXXXX")
+trap 'rm -f -- "$temp"' EXIT
+sed "s/^NoDisplay=.*/NoDisplay=$hidden/" /usr/share/applications/piwiz.desktop > "$temp"
+chmod 644 "$temp"
+mv -fT -- "$temp" "$applications/piwiz.desktop"

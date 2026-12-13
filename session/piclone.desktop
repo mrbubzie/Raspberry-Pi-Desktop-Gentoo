@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SD Card Copier
+Comment=Copy and verify an unmounted microSD card or USB disk
+Exec=sudo /usr/bin/piclone
+Icon=drive-removable-media
+Terminal=true
+Categories=System;Utility;

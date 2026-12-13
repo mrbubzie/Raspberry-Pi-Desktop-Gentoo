@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Raspberry Pi Desktop
+Exec=/usr/bin/rpd-gentoo-session
+Type=Application
+X-LightDM-Session-Type=wayland

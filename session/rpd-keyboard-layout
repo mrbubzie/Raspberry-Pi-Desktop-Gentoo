@@ -1,0 +1,50 @@
+#!/usr/bin/python
+"""Choose a keyboard layout for the next labwc session."""
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+rules = ET.parse("/usr/share/X11/xkb/rules/evdev.xml")
+layouts = {}
+for entry in rules.findall("layoutList/layout"):
+    code = entry.findtext("configItem/name", "")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", code):
+        layouts[code] = entry.findtext("configItem/description", code)
+
+choice = subprocess.run(
+    ["zenity", "--list", "--title=Keyboard Layout", "--width=390", "--height=310",
+     "--text=Choose the layout to use after signing back in.", "--hide-column=1",
+     "--column=Code", "--column=Layout",
+     *(item for code, label in sorted(layouts.items(), key=lambda pair: pair[1])
+       for item in (code, label))],
+    stdout=subprocess.PIPE, text=True,
+)
+if choice.returncode != 0:
+    raise SystemExit(0)
+
+layout = choice.stdout.strip()
+if layout not in layouts:
+    raise SystemExit("Invalid keyboard layout")
+
+config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+environment = (config / "labwc/environment").resolve()
+try:
+    original = environment.read_text()
+except FileNotFoundError:
+    original = ""
+
+# Select the base layout, clearing a variant that may belong to the old layout.
+settings = {"XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT"}
+lines = [line for line in original.splitlines()
+         if line.partition("=")[0].strip() not in settings]
+lines.extend((f"XKB_DEFAULT_LAYOUT={layout}", "XKB_DEFAULT_VARIANT="))
+environment.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.NamedTemporaryFile(mode="w", dir=environment.parent, delete=False) as file:
+    file.write("\n".join(lines) + "\n")
+Path(file.name).replace(environment)
+subprocess.run(["zenity", "--info", "--title=Keyboard Layout",
+                "--text=Layout saved. Sign out and back in to apply it."], check=False)

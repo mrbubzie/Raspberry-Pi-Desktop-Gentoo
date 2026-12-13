@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    enabled)
+        case "$2" in sshd|bluetooth) ;; *) exit 2 ;; esac
+        /sbin/rc-update show default | awk -v service="$2" '$1 == service {found=1} END {exit !found}'
+        ;;
+    enable)
+        case "$2" in sshd|bluetooth) ;; *) exit 2 ;; esac
+        /sbin/rc-service "$2" start
+        /sbin/rc-update add "$2" default
+        ;;
+    disable)
+        case "$2" in sshd|bluetooth) ;; *) exit 2 ;; esac
+        /sbin/rc-service "$2" stop
+        if "$0" enabled "$2"; then /sbin/rc-update del "$2" default; fi
+        ;;
+    hostname)
+        hostname=$(printf '%s' "$2" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        case "$hostname" in ''|-*|*-|*[!a-zA-Z0-9.-]*) echo 'Invalid hostname.' >&2; exit 2 ;; esac
+        [ "${#hostname}" -le 253 ] || exit 2
+        /bin/hostname "$hostname"
+        printf 'hostname="%s"\n' "$hostname" > /etc/conf.d/hostname
+        ;;
+    timezone)
+        zone=$(realpath -e -- "/usr/share/zoneinfo/$2")
+        case "$zone" in /usr/share/zoneinfo/*) ;; *) exit 2 ;; esac
+        [ -f "$zone" ] || exit 2
+        case $(od -An -N4 -tx1 "$zone") in *'54 5a 69 66'*) ;; *) exit 2 ;; esac
+        ln -sfn -- "$zone" /etc/localtime
+        printf '%s\n' "${zone#/usr/share/zoneinfo/}" > /etc/timezone
+        ;;
+    *) exit 2 ;;
+esac

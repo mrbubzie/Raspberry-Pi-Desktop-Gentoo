@@ -1,0 +1,30 @@
+#!/bin/sh
+dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP XDG_DATA_DIRS
+xdg-user-dirs-update
+/usr/libexec/rpd-save-session-environment
+for program in pipewire pipewire-pulse wireplumber; do
+    /usr/libexec/rpd-session-process "$program" start
+done
+/usr/libexec/rpd-connect-session start
+rpd-desktop --prepare
+if [ -z "$(dconf read /org/gnome/desktop/interface/icon-theme)" ]; then
+    gsettings set org.gnome.desktop.interface icon-theme PiXtrix
+fi
+if [ -z "$(dconf read /org/gnome/desktop/interface/gtk-theme)" ]; then
+    gsettings set org.gnome.desktop.interface gtk-theme PiXtrix
+fi
+xsettingsd -c /etc/xdg/rpd-gentoo/xsettingsd.conf &
+/usr/libexec/rpd-mate-authentication-agent &
+rpd-desktop &
+config="${XDG_CONFIG_HOME:-$HOME/.config}/kanshi/config"
+mkdir -p -- "${config%/*}"
+if [ ! -e "$config" ]; then
+    (set -C; printf '%s\n' '# Display profiles are saved by Control Centre.' > "$config")
+fi
+kanshi -c "$config" &
+wf-panel-pi &
+rpd-osk &
+setup_marker="${XDG_CONFIG_HOME:-$HOME/.config}/rpd-gentoo/setup-on-login"
+if [ -f "$setup_marker" ] && rm -f -- "$setup_marker"; then
+    piwiz &
+fi

@@ -1,0 +1,8 @@
+#!/bin/sh
+# A Gentoo atom can be selected directly. Other requests open the package browser.
+case "${1:-}" in
+    */*) exec /usr/bin/lxterminal -t 'Install Gentoo Package' -e "/usr/bin/rpd-pi-apps --transaction install $(
+        /usr/bin/python3.14 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$1"
+    )" ;;
+    *) exec /usr/bin/pi-packages ;;
+esac

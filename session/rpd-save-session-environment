@@ -1,0 +1,18 @@
+#!/usr/bin/python
+import os
+from pathlib import Path
+import shlex
+import tempfile
+
+state = Path(os.environ["XDG_RUNTIME_DIR"]) / "rpd-gentoo"
+settings = (
+    "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY",
+    "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP",
+    "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_MODEL",
+    "XKB_DEFAULT_VARIANT", "XKB_DEFAULT_OPTIONS",
+)
+with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as temp:
+    for name in settings:
+        if name in os.environ:
+            temp.write(f"export {name}={shlex.quote(os.environ[name])}\n")
+Path(temp.name).replace(state / "environment")

@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Manage common Raspberry Pi config.txt settings on an Gentoo installation."""
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from datetime import datetime, timezone
+
+BEGIN = "# BEGIN Raspberry Pi Desktop for Gentoo settings"
+END = "# END Raspberry Pi Desktop for Gentoo settings"
+SETTINGS = {
+    "i2c": ("dtparam=i2c_arm=off", "dtparam=i2c_arm=on"),
+    "spi": ("dtparam=spi=off", "dtparam=spi=on"),
+    "onewire": (None, "dtoverlay=w1-gpio"),
+    "uart0": ("dtparam=uart0=off", "dtparam=uart0=on"),
+    "uart": ("enable_uart=0", "enable_uart=1"),
+    "camera-auto-detect": ("camera_auto_detect=0", "camera_auto_detect=1"),
+    "display-auto-detect": ("display_auto_detect=0", "display_auto_detect=1"),
+    "wifi": ("dtoverlay=disable-wifi", None),
+    "bluetooth": ("dtoverlay=disable-bt", None),
+}
+
+
+def parse_config(text):
+    if BEGIN not in text and END not in text:
+        return text, {}
+    match = re.search(r"(?m)^" + re.escape(BEGIN) +
+                      r"\n\[all\]\n(.*?)^" + re.escape(END) + r"\n?\Z", text, re.S)
+    if not match or text.count(BEGIN) != 1 or text.count(END) != 1:
+        raise ValueError("The managed settings block has been moved or edited.")
+    selected = {}
+    for name, value in re.findall(r"(?m)^# ([a-z0-9-]+)=(on|off)$", match[1]):
+        if name not in SETTINGS or name in selected:
+            raise ValueError("An invalid setting appears in the managed block.")
+        selected[name] = value
+    original = text[:match.start()]
+    if format_config(original, selected) != text:
+        raise ValueError("The managed settings block has been edited.")
+    return original, selected
+
+
+def format_config(original, selected):
+    if not selected:
+        return original
+    block = [BEGIN, "[all]"]
+    for name, value in sorted(selected.items()):
+        directive = SETTINGS[name][value == "on"]
+        block.append(f"# {name}={value}")
+        if directive:
+            block.append(directive)
+    block.append(END)
+    return original + ("" if not original or original.endswith("\n") else "\n") + "\n".join(block) + "\n"
+
+
+def boot_config(selection):
+    compatible = Path("/proc/device-tree/compatible")
+    if not compatible.is_file() or b"raspberrypi," not in compatible.read_bytes():
+        raise ValueError("This command requires a Raspberry Pi.")
+    locations = [selection] if selection else [Path("/boot/firmware"), Path("/boot")]
+    matches = []
+    for candidate in locations:
+        folder = candidate.resolve()
+        result = subprocess.run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(folder)],
+                                check=False, capture_output=True, text=True)
+        config = folder / "config.txt"
+        if result.stdout.strip() in {"vfat", "msdos"} and config.is_file() and not config.is_symlink():
+            matches.append(config)
+    if len(matches) != 1:
+        raise ValueError("Mount the Pi firmware FAT partition and specify --boot if needed.")
+    return matches[0]
+
+
+def save_config(path, before, after):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+    backup = path.with_name(f"{path.name}.rpd-{stamp}.bak")
+    with backup.open("x", encoding="utf-8", newline="") as stream:
+        stream.write(before)
+        stream.flush()
+        os.fsync(stream.fileno())
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=path.parent,
+                                     delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(after)
+            stream.flush()
+            os.fsync(stream.fileno())
+            with path.open(encoding="utf-8", newline="") as current:
+                if current.read() != before:
+                    raise ValueError("The boot configuration changed while it was being edited.")
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    print(f"Saved {path}. Backup at {backup}. Reboot to apply.")
+
+
+def interface_state(original, selected, setting):
+    if setting in selected:
+        return selected[setting]
+    if setting == "onewire":
+        return "on" if re.search(r"(?m)^[ \t]*dtoverlay[ \t]*=[ \t]*w1-gpio(?:[-,\s]|$)", original) else "off"
+    if setting in {"wifi", "bluetooth"}:
+        overlay = "disable-wifi" if setting == "wifi" else "disable-bt"
+        disabled = re.search(rf"(?m)^[ \t]*dtoverlay[ \t]*=[ \t]*{overlay}(?:[,#\s]|$)", original)
+        return "off" if disabled else "on"
+    patterns = {
+        "spi": r"(?:^|,)\s*spi(?:=([^,]+))?(?=,|$)",
+        "i2c": r"(?:^|,)\s*i2c(?:_arm)?(?:=([^,]+))?(?=,|$)",
+        "uart0": r"(?:^|,)\s*uart0(?:=([^,]+))?(?=,|$)",
+    }
+    firmware_keys = {"uart": "enable_uart", "camera-auto-detect": "camera_auto_detect",
+                     "display-auto-detect": "display_auto_detect"}
+    value = None
+    for line in original.splitlines():
+        key, _, param = line.partition("#")[0].partition("=")
+        if key.strip() == firmware_keys.get(setting):
+            value = param.strip()
+        elif setting in patterns and key.strip() in {"dtparam", "device_tree_param"}:
+            for match in re.finditer(patterns[setting], param.strip(), re.I):
+                value = match[1] or "on"
+    return "on" if value and value.lower().strip() in {"on", "yes", "true", "1"} else "off"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--boot", type=Path, metavar="DIRECTORY")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("show", help="List settings managed by this tool.")
+    getter = sub.add_parser("get", help="Read a firmware interface setting.")
+    getter.add_argument("setting", choices=SETTINGS)
+    setter = sub.add_parser("set", help="Add or remove an override.")
+    setter.add_argument("setting", choices=SETTINGS)
+    setter.add_argument("value", choices=("on", "off", "default"))
+    args = parser.parse_args()
+    try:
+        path = boot_config(args.boot)
+        if args.command == "show":
+            _, selected = parse_config(path.read_text())
+            print(path)
+            for name in SETTINGS:
+                print(f"{name:20s} {selected.get(name, 'default')}")
+            return
+        if args.command == "get":
+            original, selected = parse_config(path.read_text())
+            print(interface_state(original, selected, args.setting))
+            return
+        if os.geteuid() != 0:
+            raise ValueError("Run with sudo to edit the firmware configuration.")
+        with open("/run/rpd-hardware.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with path.open(encoding="utf-8", newline="") as stream:
+                before = stream.read()
+            normalized = before.replace("\r\n", "\n")
+            original, selected = parse_config(normalized)
+            if args.value == "default":
+                selected.pop(args.setting, None)
+            else:
+                # Firmware overlays named outside this block cannot be undone here.
+                overlay = SETTINGS[args.setting][0]
+                if args.value == "on" and overlay and overlay.startswith("dtoverlay=") and re.search(
+                        rf"(?m)^[ \t]*dtoverlay[ \t]*=[ \t]*{re.escape(overlay.split('=')[1])}(?:[,#\s]|$)",
+                        original,
+                ):
+                    raise ValueError(f"{overlay} is already present outside the managed block.")
+                if args.setting == "onewire" and interface_state(original, {}, "onewire") == "on":
+                    if args.value == "off":
+                        raise ValueError("A 1-Wire overlay is enabled outside the managed block. Edit that overlay to disable it.")
+                    return
+                selected[args.setting] = args.value
+            after = format_config(original, selected)
+            if after != normalized:
+                save_config(path, before, after if "\r\n" not in before else after.replace("\n", "\r\n"))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

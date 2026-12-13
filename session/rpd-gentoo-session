@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+export XDG_CURRENT_DESKTOP=labwc
+export XDG_SESSION_DESKTOP=rpd-gentoo
+export XDG_SESSION_TYPE=wayland
+export XDG_CONFIG_DIRS="/etc/xdg/rpd-gentoo:${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_DATA_DIRS="/usr/share/rpd-gentoo:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GDK_BACKEND=wayland,x11
+: "${XDG_RUNTIME_DIR:?Log in through LightDM with elogind running}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    if [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    else
+        exec dbus-run-session -- "$0" "$@"
+    fi
+fi
+state=$XDG_RUNTIME_DIR/rpd-gentoo
+mkdir -m 700 -p "$state"
+exec 9>"$state/session.lock"
+if ! flock -n 9; then
+    printf '%s\n' 'A Raspberry Pi Desktop session is already running for this user.' >&2
+    exit 1
+fi
+cleanup() {
+    /usr/libexec/rpd-connect-session stop
+    for program in squeekboard wireplumber pipewire-pulse pipewire; do
+        /usr/libexec/rpd-session-process "$program" stop
+    done
+    rm -f "$state/environment"
+}
+trap cleanup EXIT
+labwc "$@" 9>&- &
+compositor=$!
+trap 'kill "$compositor" 2>/dev/null || true' HUP INT TERM
+wait "$compositor"
