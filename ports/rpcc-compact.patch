@@ -1,0 +1,73 @@
+--- a/src/rpcc.c
++++ b/src/rpcc.c
+@@ -47,6 +47,7 @@
+ static gulong draw_id;
+ static gboolean reboot = FALSE;
+ static char *st_tab[3];
++static GtkWidget *requested_page;
+ static int tabs_x;
+ static GdkCursor *watch;
+ 
+@@ -176,8 +177,18 @@
+         gtk_box_pack_start (GTK_BOX (box), label, FALSE, FALSE, 0);
+         gtk_widget_show_all (box);
+ 
+-        page = get_tab (tab);
+-        gtk_widget_set_name (page, tab_id (tab));
++        const char *id = tab_id (tab);
++        if (!id && !strcmp (filename, "librpcc_raindrop.so"))
++            id = "screens";
++
++        GtkWidget *content = get_tab (tab);
++        page = gtk_scrolled_window_new (NULL, NULL);
++        gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (page),
++            GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
++        if (id) gtk_widget_set_name (page, id);
++        gtk_container_add (GTK_CONTAINER (page), content);
++        gtk_widget_show (content);
++        gtk_widget_show (page);
+         for (count = 0; count < gtk_notebook_get_n_pages (GTK_NOTEBOOK (nb)); count++)
+         {
+             GList *list = gtk_container_get_children (GTK_CONTAINER (gtk_notebook_get_tab_label (GTK_NOTEBOOK (nb), gtk_notebook_get_nth_page (GTK_NOTEBOOK (nb), count))));
+@@ -189,9 +200,9 @@
+         gtk_notebook_set_menu_label_text (GTK_NOTEBOOK (nb), page, name);
+         if (st_tab[0])
+         {
+-            if (!g_strcmp0 (st_tab[0], tab_id (tab)))
++            if (!g_strcmp0 (st_tab[0], id))
+             {
+-                gtk_notebook_set_current_page (GTK_NOTEBOOK (nb), count);
++                requested_page = page;
+             }
+         }
+     }
+@@ -478,6 +489,16 @@
+     nb = (GtkWidget *) gtk_builder_get_object (builder, "notebook");
+ 
+     load_config (&w, &h, &tab);
++    GdkDisplay *display = gtk_widget_get_display (dlg);
++    GdkMonitor *monitor = gdk_display_get_primary_monitor (display);
++    if (!monitor) monitor = gdk_display_get_monitor (display, 0);
++    if (monitor)
++    {
++        GdkRectangle area;
++        gdk_monitor_get_workarea (monitor, &area);
++        w = CLAMP (w, 1, MAX (1, area.width - 16));
++        h = CLAMP (h, 1, MAX (1, area.height - 80));
++    }
+     gtk_window_set_default_size (GTK_WINDOW (dlg), w, h);
+ 
+     g_signal_connect (dlg, "delete_event", G_CALLBACK (close_prog), NULL);
+@@ -501,7 +522,11 @@
+         closedir (d);
+     }
+ 
+-    if (!st_tab[0]) gtk_notebook_set_current_page (GTK_NOTEBOOK (nb), tab);
++    if (requested_page)
++        gtk_notebook_set_current_page (GTK_NOTEBOOK (nb),
++            gtk_notebook_page_num (GTK_NOTEBOOK (nb), requested_page));
++    else
++        gtk_notebook_set_current_page (GTK_NOTEBOOK (nb), tab);
+ 
+     gtk_widget_show (dlg);
+     gtk_widget_destroy (msg_dlg);

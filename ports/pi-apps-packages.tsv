@@ -1,0 +1,23 @@
+AbiWord	app-office/abiword
+Alacritty Terminal	x11-terms/alacritty
+AntiMicroX	games-util/antimicrox
+Audacious	media-sound/audacious
+Audacity	media-sound/audacity
+BleachBit	app-admin/bleachbit
+Chromium	www-client/chromium
+Conky	app-admin/conky
+Cura	media-gfx/cura
+Deluge	net-p2p/deluge
+Filezilla	net-ftp/filezilla
+GIMP	media-gfx/gimp
+Inkscape	media-gfx/inkscape
+Kdenlive	media-video/kdenlive
+KeePassXC	app-admin/keepassxc
+KiCad	sci-electronics/kicad
+Krita	media-gfx/krita
+LibreOffice	app-office/libreoffice
+qBittorrent	net-p2p/qbittorrent
+Scrcpy	app-mobilephone/scrcpy
+Syncthing	net-p2p/syncthing
+Telegram	net-im/telegram-desktop
+Thunderbird	mail-client/thunderbird

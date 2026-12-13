@@ -1,0 +1,162 @@
+--- a/src/smenu.c
++++ b/src/smenu.c
+@@ -576,6 +576,125 @@
+     return mi;
+ }
+ 
++/* Keep tall menus within the output using touchable page arrows. */
++typedef struct { GtkMenuItem parent; } PageArrow;
++typedef struct { GtkMenuItemClass parent; } PageArrowClass;
++G_DEFINE_TYPE (PageArrow, page_arrow, GTK_TYPE_MENU_ITEM)
++
++static void page_arrow_class_init (PageArrowClass *klass)
++{
++    GTK_MENU_ITEM_CLASS (klass)->hide_on_activate = FALSE;
++}
++
++static void page_arrow_init (PageArrow *arrow) { (void) arrow; }
++
++typedef struct
++{
++    GList *items;
++    GtkWidget *prev, *next;
++    guint index, rows, length;
++} MenuPages;
++
++static void free_menu_pages (gpointer data)
++{
++    MenuPages *pages = data;
++    g_list_free (pages->items);
++    g_free (pages);
++}
++
++static void show_menu_page (MenuPages *pages)
++{
++    guint index = 0;
++    for (GList *item = pages->items; item; item = item->next, index++)
++        gtk_widget_set_visible (item->data,
++            index >= pages->index && index < pages->index + pages->rows);
++    gtk_widget_set_sensitive (pages->prev, pages->index > 0);
++    gtk_widget_set_sensitive (pages->next, pages->index + pages->rows < pages->length);
++}
++
++static void change_menu_page (GtkMenuItem *arrow, MenuPages *pages)
++{
++    if (GTK_WIDGET (arrow) == pages->prev)
++    {
++        if (pages->index == 0) return;
++        pages->index -= pages->rows;
++    }
++    else
++    {
++        if (pages->index + pages->rows >= pages->length) return;
++        pages->index += pages->rows;
++    }
++    show_menu_page (pages);
++}
++
++/* GtkMenuShell forces pointer activation to pop down, even for menu
++ * items whose keyboard activation is explicitly non-dismissing. */
++static gboolean page_arrow_button (GtkWidget *menu, GdkEventButton *event, gpointer data)
++{
++    if (event->button != GDK_BUTTON_PRIMARY) return FALSE;
++
++    GtkWidget *item = gtk_get_event_widget ((GdkEvent *) event);
++    while (item && !GTK_IS_MENU_ITEM (item))
++        item = gtk_widget_get_parent (item);
++    if (!item || !G_TYPE_CHECK_INSTANCE_TYPE (item, page_arrow_get_type ()))
++        return FALSE;
++
++    if (event->type == GDK_BUTTON_RELEASE && gtk_widget_is_sensitive (item))
++        gtk_menu_item_activate (GTK_MENU_ITEM (item));
++    return TRUE;
++}
++
++static void bound_menu_height (GtkWidget *menu, MenuPlugin *plugin)
++{
++    g_signal_connect (menu, "button-press-event", G_CALLBACK (page_arrow_button), NULL);
++    g_signal_connect (menu, "button-release-event", G_CALLBACK (page_arrow_button), NULL);
++
++    GdkDisplay *display = gtk_widget_get_display (plugin->plugin);
++    GdkWindow *window = gtk_widget_get_window (plugin->plugin);
++    GdkMonitor *monitor = window ? gdk_display_get_monitor_at_window (display, window) : NULL;
++    if (!monitor) monitor = gdk_display_get_primary_monitor (display);
++    if (!monitor) monitor = gdk_display_get_monitor (display, 0);
++    if (!monitor) return;
++
++    GdkRectangle area;
++    gdk_monitor_get_workarea (monitor, &area);
++    GList *items = gtk_container_get_children (GTK_CONTAINER (menu));
++    gint height = 0, row = 1;
++    for (GList *item = items; item; item = item->next)
++    {
++        gint natural = 0;
++        gtk_widget_get_preferred_height (item->data, NULL, &natural);
++        height += natural;
++        row = MAX (row, natural);
++    }
++
++    gint usable = area.height - 64;
++    if (height <= usable)
++    {
++        g_list_free (items);
++        return;
++    }
++
++    MenuPages *pages = g_new0 (MenuPages, 1);
++    pages->items = items;
++    pages->length = g_list_length (items);
++    pages->rows = MAX (1, usable / MAX (row, 24) - 2);
++    pages->prev = g_object_new (page_arrow_get_type (), "label", "▲", NULL);
++    pages->next = g_object_new (page_arrow_get_type (), "label", "▼", NULL);
++    gtk_widget_set_tooltip_text (pages->prev, _("Previous items"));
++    gtk_widget_set_tooltip_text (pages->next, _("More items"));
++    gtk_menu_shell_prepend (GTK_MENU_SHELL (menu), pages->prev);
++    gtk_menu_shell_append (GTK_MENU_SHELL (menu), pages->next);
++    gtk_widget_show (pages->prev);
++    gtk_widget_show (pages->next);
++    for (GList *item = items; item; item = item->next)
++        gtk_widget_set_no_show_all (item->data, TRUE);
++    g_signal_connect (pages->prev, "activate", G_CALLBACK (change_menu_page), pages);
++    g_signal_connect (pages->next, "activate", G_CALLBACK (change_menu_page), pages);
++    g_object_set_data_full (G_OBJECT (menu), "rpd-menu-pages", pages, free_menu_pages);
++    show_menu_page (pages);
++}
++
+ static int sys_menu_load_submenu (MenuPlugin* m, MenuCacheDir* dir, GtkWidget* menu, int pos)
+ {
+     GSList *l, *children;
+@@ -605,6 +724,7 @@
+                 if (s_count)
+                 {   
+                     gtk_widget_set_name (mi, "sysmenu");
++                    bound_menu_height (sub, m);
+                     gtk_menu_item_set_submenu (GTK_MENU_ITEM (mi), sub);
+                 }
+                 else
+@@ -645,6 +765,7 @@
+     gtk_container_set_border_width (GTK_CONTAINER (m->menu), 0);
+     g_signal_connect (m->menu, "key-press-event", G_CALLBACK (handle_key_presses), m);
+     insert_system_menu (m, GTK_MENU (m->menu), -1);
++    bound_menu_height (m->menu, m);
+ 
+     return TRUE;
+ }
+@@ -680,7 +801,7 @@
+ /* Handler for system config changed message from panel */
+ void menu_update_display (MenuPlugin *m)
+ {
+-    wrap_set_taskbar_icon (m, m->img, "start-here");
++    wrap_set_taskbar_icon (m, m->img, "rp-pi-menu");
+     if (m->img)
+     {
+         gtk_widget_set_size_request (m->img, wrap_icon_size (m) + 2 * m->padding, -1);
+@@ -743,7 +864,7 @@
+     /* Allocate icon as a child of top level */
+     m->img = gtk_image_new ();
+     gtk_container_add (GTK_CONTAINER (m->plugin), m->img);
+-    wrap_set_taskbar_icon (m, m->img, "start-here");
++    wrap_set_taskbar_icon (m, m->img, "rp-pi-menu");
+     gtk_widget_set_size_request (m->img, wrap_icon_size (m) + 2 * m->padding, -1);
+     gtk_widget_set_tooltip_text (m->img, m->tooltips ? _("Click here to open applications menu") : NULL);
+ 

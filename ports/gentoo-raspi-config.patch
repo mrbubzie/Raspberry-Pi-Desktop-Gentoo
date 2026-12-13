@@ -1,0 +1,994 @@
+--- a/raspi-config
++++ b/raspi-config
+@@ -6,56 +6,47 @@
+ 
+ INTERACTIVE="${INTERACTIVE:-True}"
+ ASK_TO_REBOOT=0
+-BLACKLIST=/etc/modprobe.d/raspi-blacklist.conf
+-
+-if [ -e /boot/firmware/config.txt ] ; then
+-  FIRMWARE=/firmware
+-else
+-  FIRMWARE=
+-fi
+-CONFIG=/boot${FIRMWARE}/config.txt
+-
+-USER=${SUDO_USER:-$(who -m | awk '{ print $1 }')}
+-if [ -z "$USER" ] && [ -n "$HOME" ]; then
+-  USER=$(getent passwd | awk -F: "\$6 == \"$HOME\" {print \$1}")
+-fi
+-if [ -z "$USER" ] || [ "$USER" = "root" ]; then
+-  USER=$(getent passwd | awk -F: '$3 == "1000" {print $1}')
+-fi
+-
+-INIT="$(ps --no-headers -o comm 1)"
+-
+-HOMEDIR="$(getent passwd "$USER" | cut -d: -f6)"
+-LABWCENV_FILE="$HOMEDIR/.config/labwc/environment"
+-LABWCAST_FILE="$HOMEDIR/.config/labwc/autostart"
+-
+-is_pi () {
+-  ARCH=$(dpkg --print-architecture)
+-  if [ "$ARCH" = "armhf" ] || [ "$ARCH" = "arm64" ] ; then
+-    return 0
+-  else
++is_pi() {
++  grep -aq 'raspberrypi,' /proc/device-tree/compatible 2>/dev/null
++}
++
++is_64bit() {
++  [ "$(uname -m)" = aarch64 ]
++}
++
++gentoo_get_interface() {
++  if value=$(/usr/bin/rpd-hardware get "$1") && [ "$value" = on ]; then
++    echo 0
++  else
++    echo 1
++  fi
++}
++
++gentoo_set_interface() {
++  if [ "$(id -u)" -ne 0 ]; then
++    printf '%s\n' "Run this command with sudo." >&2
+     return 1
+   fi
+-}
+-
+-is_64bit () {
+-  ARCH=$(dpkg --print-architecture)
+-  if [ "$ARCH" = "arm64" ] ; then
+-    return 0
+-  else
++  case "$2" in
++    0) value=on ;;
++    1) value=off ;;
++    *) return 2 ;;
++  esac
++  if ! result=$(/usr/bin/rpd-hardware set "$1" "$value" 2>&1); then
++    if [ "$INTERACTIVE" = True ]; then
++      whiptail --msgbox "$result" 14 60
++    else
++      printf '%s\n' "$result" >&2
++    fi
+     return 1
+   fi
+-}
+-
+-if is_pi ; then
+-  if [ -e /proc/device-tree/chosen/os_prefix ]; then
+-    PREFIX="$(tr -d '\0' < /proc/device-tree/chosen/os_prefix)"
+-  fi
+-  CMDLINE_FILE="$(vcgencmd get_config cmdline 2> /dev/null | sed -n "s/^cmdline=//p")"
+-  CMDLINE="/boot${FIRMWARE}/${PREFIX}${CMDLINE_FILE:-cmdline.txt}"
+-else
+-  CMDLINE=/proc/cmdline
+-fi
++  if [ -n "$result" ]; then
++    ASK_TO_REBOOT=1
++    if [ "$INTERACTIVE" != True ]; then
++      printf '%s\n' "$result"
++    fi
++  fi
++}
+ 
+ # tests for Pi 1, 2, 0, CM4, CM5, 500 and x00 all test for specific boards...
+ 
+@@ -280,7 +271,7 @@
+ at any time, some of the options may have difficulties if
+ you have heavily customised your installation.
+ 
+-$(dpkg -s raspi-config 2> /dev/null | grep Version)\
++Version 20261026+2 (Gentoo ARM64 hardware port)\
+ " 20 70 1
+   return 0
+ }
+@@ -598,7 +589,7 @@
+ 
+ do_change_pass() {
+   whiptail --msgbox "You will now be asked to enter a new password for the $USER user" 20 60 1
+-  passwd $USER &&
++  passwd "$USER" &&
+   whiptail --msgbox "Password changed successfully" 20 60 1
+ }
+ 
+@@ -767,16 +758,14 @@
+ }
+ 
+ do_change_timezone() {
+-  if [ "$INTERACTIVE" = True ]; then
+-    dpkg-reconfigure tzdata
+-  else
+-    TIMEZONE="$1"
+-    if [ ! -f "/usr/share/zoneinfo/$TIMEZONE" ]; then
+-      return 1;
+-    fi
+-    rm /etc/localtime
+-    echo "$TIMEZONE" > /etc/timezone
+-    dpkg-reconfigure -f noninteractive tzdata 2> /dev/null
++  current=$(cat /etc/timezone 2>/dev/null || printf UTC)
++  zone=$(whiptail --inputbox "Enter a time zone (e.g. America/New_York). See /usr/share/zoneinfo for available zones." \
++    14 65 "$current" 3>&1 1>&2 2>&3) || return 0
++  if error=$(/usr/libexec/rpd-openrc-config timezone "$zone" 2>&1); then
++    whiptail --msgbox "The time zone is now $zone." 12 60
++  else
++    whiptail --msgbox "$error" 14 60
++    return 1
+   fi
+ }
+ 
+@@ -879,39 +868,12 @@
+ }
+ 
+ do_hostname() {
+-  HOSTNAME_FILE="${MOCK_HOSTNAME_FILE:-/etc/hostname}"
+-  HOSTS_FILE="${MOCK_HOSTS_FILE:-/etc/hosts}"
+-
+-  if [ "$INTERACTIVE" = True ]; then
+-    whiptail --msgbox "\
+-Please note: RFCs mandate that a hostname's labels \
+-may contain only the ASCII letters 'a' through 'z' (case-insensitive),
+-the digits '0' through '9', and the hyphen.
+-Hostname labels cannot begin or end with a hyphen.
+-No other symbols, punctuation characters, or blank spaces are permitted.\
+-" 20 70 1
+-  fi
+-  CURRENT_HOSTNAME=$(get_hostname)
+-  if [ "$INTERACTIVE" = True ]; then
+-    NEW_HOSTNAME=$(whiptail --inputbox "Please enter a hostname" 20 60 "$CURRENT_HOSTNAME" 3>&1 1>&2 2>&3)
+-    RET=$?
+-  else
+-    NEW_HOSTNAME="$1"
+-    RET=0
+-  fi
+-  if [ $RET -eq 0 ]; then
+-    if [ "$INIT" != "systemd" ] || \
+-       ! systemctl -q is-active dbus || \
+-       ischroot || \
+-       ! hostnamectl hostname "$NEW_HOSTNAME" 2> /dev/null; then
+-      echo "$NEW_HOSTNAME" > "$HOSTNAME_FILE"
+-    fi
+-    if [ -f "$HOSTS_FILE" ]; then
+-      sed -i "s/^[[:space:]]*127\.0\.1\.1[[:space:]].*/127.0.1.1\t$NEW_HOSTNAME/" "$HOSTS_FILE"
+-    fi
+-    if [ "$CURRENT_HOSTNAME" != "$NEW_HOSTNAME" ]; then
+-      ASK_TO_REBOOT=1
+-    fi
++  CURRENT_HOSTNAME=$(hostname)
++  NEW_HOSTNAME=$(whiptail --inputbox "Please enter a hostname" 14 60 "$CURRENT_HOSTNAME" \
++    3>&1 1>&2 2>&3) || return 0
++  if ! error=$(/usr/libexec/rpd-openrc-config hostname "$NEW_HOSTNAME" 2>&1); then
++    whiptail --msgbox "$error" 14 60
++    return 1
+   fi
+ }
+ 
+@@ -997,7 +959,7 @@
+ }
+ 
+ get_ssh() {
+-  if systemctl -q is-enabled ssh; then
++  if /usr/libexec/rpd-openrc-config enabled sshd; then
+     echo 0
+   else
+     echo 1
+@@ -1011,20 +973,17 @@
+   fi
+   if [ "$INTERACTIVE" = True ]; then
+     whiptail --yesno \
+-      "Would you like the SSH server to be enabled?\n\nCaution: Default and weak passwords are a security risk when SSH is enabled!" \
++      "Would you like the SSH server to be enabled?\n\nCaution: Default and weak passwords are a security risk when SSH is enabled! Turning it off may interrupt remote access." \
+       $DEFAULT 20 60 2
+     RET=$?
+   else
+     RET=$1
+   fi
+   if [ "$RET" -eq 0 ]; then
+-    ssh-keygen -A &&
+-    update-rc.d ssh enable &&
+-    invoke-rc.d ssh start &&
++    { ssh-keygen -A && /usr/libexec/rpd-openrc-config enable sshd; } || return 1
+     STATUS=enabled
+   elif [ "$RET" -eq 1 ]; then
+-    update-rc.d ssh disable &&
+-    invoke-rc.d ssh stop &&
++    /usr/libexec/rpd-openrc-config disable sshd || return 1
+     STATUS=disabled
+   else
+     return "$RET"
+@@ -1198,11 +1157,7 @@
+ }
+ 
+ get_spi() {
+-  if grep -q -E "^(device_tree_param|dtparam)=([^,]*,)*spi(=(on|true|yes|1))?(,.*)?$" $CONFIG; then
+-    echo 0
+-  else
+-    echo 1
+-  fi
++  gentoo_get_interface spi
+ }
+ 
+ do_spi() {
+@@ -1226,12 +1181,7 @@
+     return $RET
+   fi
+ 
+-  set_config_var dtparam=spi $SETTING $CONFIG &&
+-  if ! [ -e $BLACKLIST ]; then
+-    touch $BLACKLIST
+-  fi
+-  sed $BLACKLIST -i -e "s/^\(blacklist[[:space:]]*spi[-_]bcm2708\)/#\1/"
+-  dtparam spi=$SETTING
++  gentoo_set_interface spi "$RET" || return $?
+ 
+   if [ "$INTERACTIVE" = True ]; then
+     whiptail --msgbox "The SPI interface is $STATUS" 20 60 1
+@@ -1239,11 +1189,7 @@
+ }
+ 
+ get_i2c() {
+-  if grep -q -E "^(device_tree_param|dtparam)=([^,]*,)*i2c(_arm)?(=(on|true|yes|1))?(,.*)?$" $CONFIG; then
+-    echo 0
+-  else
+-    echo 1
+-  fi
++  gentoo_get_interface i2c
+ }
+ 
+ do_i2c() {
+@@ -1267,17 +1213,7 @@
+     return $RET
+   fi
+ 
+-  set_config_var dtparam=i2c_arm $SETTING $CONFIG &&
+-  if ! [ -e $BLACKLIST ]; then
+-    touch $BLACKLIST
+-  fi
+-  sed $BLACKLIST -i -e "s/^\(blacklist[[:space:]]*i2c[-_]bcm2708\)/#\1/"
+-  sed /etc/modules -i -e "s/^#[[:space:]]*\(i2c[-_]dev\)/\1/"
+-  if ! grep -q "^i2c[-_]dev" /etc/modules; then
+-    printf "i2c-dev\n" >> /etc/modules
+-  fi
+-  dtparam i2c_arm=$SETTING
+-  modprobe i2c-dev
++  gentoo_set_interface i2c "$RET" || return $?
+ 
+   if [ "$INTERACTIVE" = True ]; then
+     whiptail --msgbox "The ARM I2C interface is $STATUS" 20 60 1
+@@ -2533,11 +2469,7 @@
+ }
+ 
+ get_onewire() {
+-  if grep -q -E "^dtoverlay=w1-gpio" $CONFIG; then
+-    echo 0
+-  else
+-    echo 1
+-  fi
++  gentoo_get_interface onewire
+ }
+ 
+ do_onewire() {
+@@ -2553,21 +2485,9 @@
+   else
+     RET=$1
+   fi
+-  if [ $RET -eq $CURRENT ]; then
+-    ASK_TO_REBOOT=1
+-  fi
+-  if [ $RET -eq 0 ]; then
+-    sed $CONFIG -i -e "s/^#dtoverlay=w1-gpio/dtoverlay=w1-gpio/"
+-    if ! grep -q -E "^dtoverlay=w1-gpio" $CONFIG; then
+-      printf "dtoverlay=w1-gpio\n" >> $CONFIG
+-    fi
+-    STATUS=enabled
+-  elif [ $RET -eq 1 ]; then
+-    sed $CONFIG -i -e "s/^dtoverlay=w1-gpio/#dtoverlay=w1-gpio/"
+-    STATUS=disabled
+-  else
+-    return $RET
+-  fi
++  gentoo_set_interface onewire "$RET" || return $?
++  if [ "$RET" -eq 0 ]; then STATUS=enabled; else STATUS=disabled; fi
++
+   if [ "$INTERACTIVE" = True ]; then
+     whiptail --msgbox "The one-wire interface is $STATUS" 20 60 1
+   fi
+@@ -3310,7 +3230,6 @@
+ }
+ 
+ do_finish() {
+-  disable_raspi_config_at_boot
+   if [ $ASK_TO_REBOOT -eq 1 ]; then
+     whiptail --yesno "Would you like to reboot now?" 20 60 2
+     if [ $? -eq 0 ]; then # yes
+@@ -3853,436 +3772,240 @@
+   fi
+ }
+ 
+-nonint() {
+-  "$@"
+-}
+-
+-batch() {
+-  for cmd in "$@"
+-  do
+-    echo "$cmd" $($cmd)
+-  done
+-}
+-
+-#
+-# Command line options for non-interactive use
+-#
+-for i in $*
+-do
+-  case $i in
+-  --memory-split)
+-    OPT_MEMORY_SPLIT=GET
+-    printf "Not currently supported\n"
+-    exit 1
+-    ;;
+-  --memory-split=*)
+-    OPT_MEMORY_SPLIT=$(echo $i | sed 's/[-a-zA-Z0-9]*=//')
+-    printf "Not currently supported\n"
+-    exit 1
+-    ;;
+-  --expand-rootfs)
++gentoo_uart_feature() {
++  if grep -aq 'brcm,bcm2712' /proc/device-tree/compatible 2>/dev/null || is_pifive; then
++    echo uart0
++  else
++    echo uart
++  fi
++}
++
++get_gentoo_uart() {
++  gentoo_get_interface "$(gentoo_uart_feature)"
++}
++
++do_gentoo_uart() {
++  if [ "$INTERACTIVE" = True ]; then
++    default=--defaultno
++    if [ "$(get_gentoo_uart)" -eq 0 ]; then default=; fi
++    whiptail --yesno "Would you like the serial port hardware to be enabled?" $default 20 60 2
++    reply=$?
++  else
++    reply=${1:-}
++  fi
++  gentoo_set_interface "$(gentoo_uart_feature)" "$reply"
++}
++
++gentoo_wifi_country() {
++  region=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n 1)
++  [ -n "$region" ] || return 1
++  [ "${1:-0}" != 0 ] || printf '%s\n' "$region"
++}
++
++case "${1:-}" in
++  --hardware) shift; exec /usr/bin/rpd-hardware "$@" ;;
++  -h|--help)
++    printf '%s\n' 'Usage: sudo raspi-config' '       raspi-config --hardware --help'
++    exit 0 ;;
++  nonint)
+     INTERACTIVE=False
+-    do_expand_rootfs
+-    printf "Please reboot\n"
+-    exit 0
+-    ;;
+-  --apply-os-config)
+-    INTERACTIVE=False
+-    do_apply_os_config
+-    exit $?
+-    ;;
+-  nonint | batch)
+-    INTERACTIVE=False
+-    #echo "$@"
+-    "$@"
+-    exit $?
+-    ;;
+-  *)
+-    # unknown option
+-    ;;
++    shift
++    case "${1:-}" in
++      get_i2c|get_spi|get_onewire)
++        "$@"; exit $? ;;
++      do_i2c|do_spi|do_onewire)
++        case "${2:-}" in 0|1) "$@"; exit $? ;; *) exit 2 ;; esac ;;
++      is_cmfive) grep -aq 'raspberrypi,5-compute-module' /proc/device-tree/compatible 2>/dev/null || is_cmfive; exit $? ;;
++      has_analog) grep -qi headphones /proc/asound/cards 2>/dev/null; exit $? ;;
++      get_serial_hw) get_gentoo_uart; exit $? ;;
++      do_serial_hw) shift; do_gentoo_uart "$@"; exit $? ;;
++      get_wifi_country) shift; gentoo_wifi_country "$@"; exit $? ;;
++      *) printf '%s\n' 'This raspi-config command is unavailable on Gentoo ARM64.' >&2; exit 2 ;;
++    esac ;;
++  '') ;;
++  *) printf '%s\n' 'See raspi-config --help.' >&2; exit 2 ;;
++esac
++
++if [ "$(id -u)" -ne 0 ]; then
++  printf '%s\n' "Script must be run as root. Try 'sudo raspi-config'" >&2
++  exit 1
++fi
++if ! is_pi; then
++  printf '%s\n' "This hardware configuration menu requires a Raspberry Pi." >&2
++  exit 1
++fi
++gentoo_firmware_toggle() {
++  feature=$1
++  label=$2
++  default=--defaultno
++  if [ "$(gentoo_get_interface "$feature")" -eq 0 ]; then default=; fi
++  whiptail --yesno "Would you like $label to be enabled?" $default 20 60 2
++  reply=$?
++  case "$reply" in
++    0|1) gentoo_set_interface "$feature" "$reply" ;;
++  esac
++}
++
++gentoo_bluetooth_service() {
++  default=--defaultno
++  if /usr/libexec/rpd-openrc-config enabled bluetooth; then default=; fi
++  whiptail --yesno "Would you like the Bluetooth service to be enabled and started?" $default 20 60 2
++  reply=$?
++  case "$reply" in
++    0) action=enable ;;
++    1) action=disable ;;
++    *) return 0 ;;
++  esac
++  if result=$(/usr/libexec/rpd-openrc-config "$action" bluetooth 2>&1); then
++    if [ "$action" = enable ]; then
++      if ! rc-service bluetooth status >/dev/null; then
++        whiptail --msgbox "Bluetooth was enabled at boot, but did not start. Check Bluetooth Hardware and reboot if you changed it." 15 60
++        return 1
++      fi
++      if ! result=$(rfkill unblock bluetooth 2>&1 && bluetoothctl --timeout 10 power on 2>&1); then
++        whiptail --msgbox "$result" 14 60
++        return 1
++      fi
++    fi
++    whiptail --msgbox "The Bluetooth service is ${action}d." 12 60
++  else
++    whiptail --msgbox "$result" 15 60
++    return 1
++  fi
++}
++
++do_interface_menu() {
++  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" \
++    --menu "Interfacing Options" "$WT_HEIGHT" "$WT_WIDTH" "$WT_MENU_HEIGHT" --cancel-button Back --ok-button Select \
++    "I1 SSH" "Enable/disable remote command line access using SSH" \
++    "I4 SPI" "Enable/disable the SPI interface" \
++    "I5 I2C" "Enable/disable the ARM I2C interface" \
++    "I6 Serial Port" "Enable/disable serial port hardware" \
++    "I7 1-Wire" "Enable/disable one-wire interface" \
++    "I8 Bluetooth Service" "Start or stop Bluetooth on Gentoo" \
++    "I9 Bluetooth Hardware" "Enable/disable built-in Bluetooth at boot" \
++    "I10 Wi-Fi Hardware" "Enable/disable built-in Wi-Fi at boot" \
++    "I11 Camera Auto Detect" "Enable/disable firmware camera detection" \
++    "I12 Display Auto Detect" "Enable/disable firmware display detection" 3>&1 1>&2 2>&3) || return 0
++  case "$FUN" in
++    I1\ *) do_ssh ;;
++    I4\ *) do_spi ;;
++    I5\ *) do_i2c ;;
++    I6\ *) do_gentoo_uart ;;
++    I7\ *) do_onewire ;;
++    I8\ *) gentoo_bluetooth_service ;;
++    I9\ *) gentoo_firmware_toggle bluetooth "built-in Bluetooth" ;;
++    I10\ *) gentoo_firmware_toggle wifi "built-in Wi-Fi" ;;
++    I11\ *) gentoo_firmware_toggle camera-auto-detect "camera autodetection" ;;
++    I12\ *) gentoo_firmware_toggle display-auto-detect "display autodetection" ;;
++  esac
++}
++
++gentoo_require_user() {
++  setup_user=${SUDO_USER:-}
++  if [ -z "$setup_user" ] || [ "$(id -u "$setup_user" 2>/dev/null)" = 0 ] ||
++      ! id -u "$setup_user" >/dev/null 2>&1; then
++    whiptail --msgbox "Run sudo raspi-config from the account you want to configure." 14 60
++    return 1
++  fi
++  setup_uid=$(id -u "$setup_user")
++}
++
++gentoo_launch_desktop() {
++  gentoo_require_user || return 1
++  runtime_dir=/run/user/$setup_uid
++  if [ ! -r "$runtime_dir/rpd-gentoo/environment" ]; then
++    whiptail --msgbox "Sign into Raspberry Pi Desktop with this account first." 14 60
++    return 1
++  fi
++  if ! error=$(runuser -u "$setup_user" -- env XDG_RUNTIME_DIR="$runtime_dir" \
++      /usr/libexec/rpd-session-launch "$@" 2>&1); then
++    whiptail --msgbox "$error" 15 60
++    return 1
++  fi
++}
++
++gentoo_setup_launcher() {
++  gentoo_require_user || return 1
++  whiptail --yesno "Show the optional Raspberry Pi Desktop Setup launcher for this account?" \
++    --defaultno 14 60 2
++  reply=$?
++  case "$reply" in
++    0) visibility=show ;;
++    1) visibility=hide ;;
++    *) return 0 ;;
++  esac
++  if ! error=$(runuser -u "$setup_user" -- /usr/bin/rpd-setup-launcher "$visibility" 2>&1); then
++    whiptail --msgbox "$error" 14 60
++    return 1
++  fi
++}
++
++do_gentoo_system_menu() {
++  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" \
++    --menu "System Options" "$WT_HEIGHT" "$WT_WIDTH" "$WT_MENU_HEIGHT" --cancel-button Back --ok-button Select \
++    "S3 Password" "Change the password for the current user" \
++    "S4 Hostname" "Set a name for this computer on the network" \
++    "S8 Software Updates" "Open the desktop software updater" 3>&1 1>&2 2>&3) || return 0
++  case "$FUN" in
++    S3\ *) gentoo_require_user && USER=$setup_user do_change_pass ;;
++    S4\ *) do_hostname ;;
++    S8\ *) gentoo_launch_desktop /usr/bin/gui-updater ;;
++  esac
++}
++
++do_gentoo_desktop_menu() {
++  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" \
++    --menu "Desktop Setup" "$WT_HEIGHT" "$WT_WIDTH" "$WT_MENU_HEIGHT" --cancel-button Back --ok-button Select \
++    "Network" "Edit NetworkManager connections" \
++    "Display" "Open Raspberry Pi Control Centre" \
++    "Sound" "Open volume and audio device settings" \
++    "Time zone" "Set the system time zone" \
++    "Default browser" "Choose the default web browser" \
++    "Software updates" "Review and install system updates" \
++    "Setup launcher" "Show or hide the optional graphical setup launcher" 3>&1 1>&2 2>&3) || return 0
++  case "$FUN" in
++    Network) gentoo_launch_desktop /usr/bin/nm-connection-editor ;;
++    Display) gentoo_launch_desktop /usr/bin/rpcc ;;
++    Sound) gentoo_launch_desktop /usr/bin/pavucontrol ;;
++    'Time zone') do_change_timezone ;;
++    'Default browser') gentoo_launch_desktop /usr/bin/browser-choice ;;
++    'Software updates') gentoo_launch_desktop /usr/bin/gui-updater ;;
++    'Setup launcher') gentoo_setup_launcher ;;
++  esac
++}
++
++do_gentoo_localisation_menu() {
++  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" \
++    --menu "Localisation Options" "$WT_HEIGHT" "$WT_WIDTH" "$WT_MENU_HEIGHT" --cancel-button Back --ok-button Select \
++    "L2 Timezone" "Set the system time zone" \
++    "L3 Keyboard" "Choose a desktop keyboard layout" 3>&1 1>&2 2>&3) || return 0
++  case "$FUN" in
++    L2\ *) do_change_timezone ;;
++    L3\ *) gentoo_launch_desktop /usr/bin/rpd-keyboard-layout ;;
++  esac
++}
++
++INTERACTIVE=True
++calc_wt_size
++while true; do
++  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" \
++    --backtitle "$(tr -d '\0' </proc/device-tree/model)" \
++    --menu "Setup Options" "$WT_HEIGHT" "$WT_WIDTH" "$WT_MENU_HEIGHT" --cancel-button Finish --ok-button Select \
++    "1 System Options" "Configure system settings" \
++    "3 Interface Options" "Configure connections to peripherals" \
++    "5 Localisation Options" "Configure language and regional settings" \
++    "7 Desktop Setup" "Configure your Raspberry Pi Desktop" \
++    "9 About raspi-config" "Information about this configuration tool" 3>&1 1>&2 2>&3)
++  case $? in
++    1) do_finish ;;
++    0) case "$FUN" in
++         1\ *) do_gentoo_system_menu ;;
++         3\ *) do_interface_menu ;;
++         5\ *) do_gentoo_localisation_menu ;;
++         7\ *) do_gentoo_desktop_menu ;;
++         9\ *) do_about ;;
++       esac ;;
++    *) exit 1 ;;
+   esac
+ done
+-
+-#if [ "GET" = "${OPT_MEMORY_SPLIT:-}" ]; then
+-#  set -u # Fail on unset variables
+-#  get_current_memory_split
+-#  echo $CURRENT_MEMSPLIT
+-#  exit 0
+-#fi
+-
+-# Everything else needs to be run as root
+-if [ $(id -u) -ne 0 ]; then
+-  printf "Script must be run as root. Try 'sudo raspi-config'\n"
+-  exit 1
+-fi
+-
+-if [ -n "${OPT_MEMORY_SPLIT:-}" ]; then
+-  set -e # Fail when a command errors
+-  set_memory_split "${OPT_MEMORY_SPLIT}"
+-  exit 0
+-fi
+-
+-do_system_menu() {
+-  if is_pi ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "System Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "S1 Wireless LAN" "Enter SSID and passphrase" \
+-      "S2 Audio" "Select audio out through HDMI or 3.5mm jack" \
+-      "S3 Password" "Change password for the '$USER' user" \
+-      "S4 Hostname" "Set name for this computer on a network" \
+-      "S5 Boot" "Select boot into desktop or to command line" \
+-      "S6 Auto Login" "Enable auto login to desktop or to command line" \
+-      "S7 Splash Screen" "Choose graphical splash screen or text boot" \
+-      "S8 Power LED" "Set behaviour of power LED" \
+-      "S9 Browser" "Choose default web browser" \
+-      "S10 Admin Password" "Enable or disable sudo password" \
+-      3>&1 1>&2 2>&3)
+-  elif is_live ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "System Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "S1 Wireless LAN" "Enter SSID and passphrase" \
+-      "S3 Password" "Change password for the '$USER' user" \
+-      "S4 Hostname" "Set name for this computer on a network" \
+-      "S5 Boot" "Select boot into desktop or to command line" \
+-      "S6 Auto Login" "Enable auto login to desktop or to command line" \
+-      3>&1 1>&2 2>&3)
+-  else
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "System Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "S1 Wireless LAN" "Enter SSID and passphrase" \
+-      "S3 Password" "Change password for the '$USER' user" \
+-      "S4 Hostname" "Set name for this computer on a network" \
+-      "S5 Boot" "Select boot into desktop or to command line" \
+-      "S6 Auto Login" "Enable auto login to desktop or to command line" \
+-      "S7 Splash Screen" "Choose graphical splash screen or text boot" \
+-      "S10 Admin Password" "Enable or disable sudo password" \
+-      3>&1 1>&2 2>&3)
+-  fi
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      S1\ *) do_wifi_ssid_passphrase ;;
+-      S2\ *) do_audio ;;
+-      S3\ *) do_change_pass ;;
+-      S4\ *) do_hostname ;;
+-      S5\ *) do_boot_target ;;
+-      S6\ *) do_autologin ;;
+-      S7\ *) do_boot_splash ;;
+-      S8\ *) do_leds ;;
+-      S9\ *) do_browser ;;
+-      S10\ *) do_sudo_pass ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_display_menu() {
+-  if is_pi ; then
+-    if is_wayland; then
+-      if is_pifour; then
+-        FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Display Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "D2 Screen Blanking" "Enable/disable screen blanking" \
+-          "D4 Composite" "Enable/disable composite output" \
+-          "D5 4Kp60 HDMI" "Enable 4Kp60 resolution on HDMI0" \
+-          "D6 Onscreen Keyboard" "Enable on-screen keyboard" \
+-          "D7 Keyboard Output" "Select monitor used for on-screen keyboard" \
+-          3>&1 1>&2 2>&3)
+-      else
+-        FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Display Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "D2 Screen Blanking" "Enable/disable screen blanking" \
+-          "D4 Composite" "Enable/disable composite output" \
+-          "D6 Onscreen Keyboard" "Enable on-screen keyboard" \
+-          "D7 Keyboard Output" "Select monitor used for on-screen keyboard" \
+-          3>&1 1>&2 2>&3)
+-      fi
+-    else
+-      if is_pifour; then
+-        FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Display Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "D1 Underscan" "Remove black border around screen" \
+-          "D2 Screen Blanking" "Enable/disable screen blanking" \
+-          "D3 VNC Resolution" "Set resolution for headless use" \
+-          "D4 Composite" "Enable/disable composite output" \
+-          "D5 4Kp60 HDMI" "Enable 4Kp60 resolution on HDMI0" \
+-          3>&1 1>&2 2>&3)
+-      else
+-        FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Display Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "D1 Underscan" "Remove black border around screen" \
+-          "D2 Screen Blanking" "Enable/disable screen blanking" \
+-          "D3 VNC Resolution" "Set resolution for headless use" \
+-          "D4 Composite" "Enable/disable composite output" \
+-          3>&1 1>&2 2>&3)
+-      fi
+-    fi
+-  else
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Display Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "D1 Underscan" "Remove black border around screen" \
+-      "D2 Screen Blanking" "Enable/disable screen blanking" \
+-      3>&1 1>&2 2>&3)
+-  fi
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      D1\ *) do_overscan_kms ;;
+-      D2\ *) do_blanking ;;
+-      D3\ *) do_vnc_resolution ;;
+-      D4\ *) do_composite ;;
+-      D5\ *) do_pi4video ;;
+-      D6\ *) do_squeekboard ;;
+-      D7\ *) do_squeek_output ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_interface_menu() {
+-  if is_pi ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Interfacing Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "I1 SSH" "Enable/disable remote command line access using SSH" \
+-      "I2 RPi Connect" "Enable/disable Raspberry Pi Connect" \
+-      "I3 VNC" "Enable/disable graphical remote desktop access" \
+-      "I4 SPI" "Enable/disable automatic loading of SPI kernel module" \
+-      "I5 I2C" "Enable/disable automatic loading of I2C kernel module" \
+-      "I6 Serial Port" "Enable/disable shell messages on the serial connection" \
+-      "I7 1-Wire" "Enable/disable one-wire interface" \
+-      3>&1 1>&2 2>&3)
+-  else
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Interfacing Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "I1 SSH" "Enable/disable remote command line access using SSH" \
+-      "I2 RPi Connect" "Enable/disable Raspberry Pi Connect" \
+-      3>&1 1>&2 2>&3)
+-  fi
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      I1\ *) do_ssh ;;
+-      I2\ *) do_rpi_connect ;;
+-      I3\ *) do_vnc ;;
+-      I4\ *) do_spi ;;
+-      I5\ *) do_i2c ;;
+-      I6\ *) if is_pifive ; then do_serial_pi5 ; else do_serial ; fi ;;
+-      I7\ *) do_onewire ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_performance_menu() {
+-  case "$(get_pi_type)" in
+-    [03]) FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Performance Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "P2 Overlay File System" "Enable/disable read-only file system" \
+-          3>&1 1>&2 2>&3) ;;
+-    [12]) FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Performance Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "P1 Overclock" "Configure CPU overclocking" \
+-          "P2 Overlay File System" "Enable/disable read-only file system" \
+-          3>&1 1>&2 2>&3) ;;
+-    4) FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Performance Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "P2 Overlay File System" "Enable/disable read-only file system" \
+-          "P3 Fan" "Set behaviour of GPIO case fan" \
+-          3>&1 1>&2 2>&3) ;;
+-    *) FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Performance Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-          "P2 Overlay File System" "Enable/disable read-only file system" \
+-          "P4 USB Current" "Set USB current limit" \
+-          3>&1 1>&2 2>&3) ;;
+-  esac
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      P1\ *) do_overclock ;;
+-      P2\ *) do_overlayfs ;;
+-      P3\ *) do_fan ;;
+-      P4\ *) do_usb_current ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_internationalisation_menu() {
+-  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Localisation Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-    "L1 Locale" "Configure language and regional settings" \
+-    "L2 Timezone" "Configure time zone" \
+-    "L3 Keyboard" "Set keyboard layout to match your keyboard" \
+-    "L4 WLAN Country" "Set legal wireless channels for your country" \
+-    3>&1 1>&2 2>&3)
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      L1\ *) do_change_locale ;;
+-      L2\ *) do_change_timezone ;;
+-      L3\ *) do_configure_keyboard ;;
+-      L4\ *) do_wifi_country ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_advanced_menu() {
+-  if is_pifive ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Advanced Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "A1 Expand Filesystem" "Ensures that all of the SD card is available" \
+-      "A2 Network Interface Names" "Enable/disable predictable network i/f names" \
+-      "A3 Network Proxy Settings" "Configure network proxy settings" \
+-      "A4 Boot Order" "Choose boot device priority (SD/net/USB/NVMe)" \
+-      "A5 Bootloader Version" "Selects the latest or the factory default bootloader" \
+-      "A6 Beta Access" "Select beta or release software repository" \
+-      "A7 Wayland" "Switch between X and Wayland backends" \
+-      "A8 PCIe Speed" "Set PCIe x1 port speed" \
+-      "A9 Network Install UI" "Select display of bootloader network install UI" \
+-      "A10 Shutdown Behaviour" "Configure shutdown behavior" \
+-      "A11 Logging" "Set storage location for logs" \
+-      "A12 WLAN Power Save" "Enable/disable WLAN power saving" \
+-      "A13 Link-local Fallback" "Enable/disable link-local address fallback" \
+-      "A14 AB Firmware" "Enable/disable AB firmware updates" \
+-      3>&1 1>&2 2>&3)
+-  elif is_pifour ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Advanced Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "A1 Expand Filesystem" "Ensures that all of the SD card is available" \
+-      "A2 Network Interface Names" "Enable/disable predictable network i/f names" \
+-      "A3 Network Proxy Settings" "Configure network proxy settings" \
+-      "A4 Boot Order" "Choose boot device priority (SD/net/USB/NVMe)" \
+-      "A5 Bootloader Version" "Selects the latest or the factory default bootloader" \
+-      "A6 Beta Access" "Select beta or release software repository" \
+-      "A7 Wayland" "Switch between X and Wayland backends" \
+-      "A9 Network Install UI" "Select display of bootloader network install UI" \
+-      "A10 Shutdown Behaviour" "Configure shutdown behavior" \
+-      "A11 Logging" "Set storage location for logs" \
+-      "A12 WLAN Power Save" "Enable/disable WLAN power saving" \
+-      "A13 Link-local Fallback" "Enable/disable link-local address fallback" \
+-      3>&1 1>&2 2>&3)
+-  elif is_pi ; then
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Advanced Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "A1 Expand Filesystem" "Ensures that all of the SD card is available" \
+-      "A2 Network Interface Names" "Enable/disable predictable network i/f names" \
+-      "A3 Network Proxy Settings" "Configure network proxy settings" \
+-      "A6 Beta Access" "Select beta or release software repository" \
+-      "A7 Wayland" "Switch between X and Wayland backends" \
+-      "A11 Logging" "Set storage location for logs" \
+-      "A12 WLAN Power Save" "Enable/disable WLAN power saving" \
+-      "A13 Link-local Fallback" "Enable/disable link-local address fallback" \
+-      3>&1 1>&2 2>&3)
+-  else
+-    FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Advanced Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-      "A2 Network Interface Names" "Enable/disable predictable network i/f names" \
+-      "A3 Network Proxy Settings" "Configure network proxy settings" \
+-      "A6 Beta Access" "Select beta or release software repository" \
+-      "A7 Wayland" "Switch between X and Wayland backends" \
+-      "A11 Logging" "Set storage location for logs" \
+-      "A12 WLAN Power Save" "Enable/disable WLAN power saving" \
+-      "A13 Link-local Fallback" "Enable/disable link-local address fallback" \
+-      3>&1 1>&2 2>&3)
+-  fi
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      A1\ *) do_expand_rootfs ;;
+-      A2\ *) do_net_names ;;
+-      A3\ *) do_proxy_menu ;;
+-      A4\ *) do_boot_order ;;
+-      A5\ *) do_boot_rom ;;
+-      A6\ *) do_beta_mode ;;
+-      A7\ *) do_wayland ;;
+-      A8\ *) do_pci ;;
+-      A9\ *) do_network_install_ui ;;
+-      A10\ *) do_power_off_on_halt ;;
+-      A11\ *) do_journald_storage ;;
+-      A12\ *) do_wifi_power_save ;;
+-      A13\ *) do_link_local_fallback ;;
+-      A14\ *) do_ab_firmware ;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-do_proxy_menu() {
+-  FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Network Proxy Settings" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Back --ok-button Select \
+-    "P1 All" "Set the same proxy for all schemes" \
+-    "P2 HTTP" "Set the HTTP proxy" \
+-    "P3 HTTPS" "Set the HTTPS/SSL proxy" \
+-    "P4 FTP" "Set the FTP proxy" \
+-    "P5 RSYNC" "Set the RSYNC proxy" \
+-    "P6 Exceptions" "Set addresses for which a proxy server should not be used" \
+-    3>&1 1>&2 2>&3)
+-  RET=$?
+-  if [ $RET -eq 1 ]; then
+-    return 0
+-  elif [ $RET -eq 0 ]; then
+-    case "$FUN" in
+-      P1\ *) do_proxy all ;;
+-      P2\ *) do_proxy http ;;
+-      P3\ *) do_proxy https ;;
+-      P4\ *) do_proxy ftp ;;
+-      P5\ *) do_proxy rsync ;;
+-      P6\ *) do_proxy no;;
+-      *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-    esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-  fi
+-}
+-
+-#
+-# Interactive use loop
+-#
+-if [ "$INTERACTIVE" = True ]; then
+-  [ -e $CONFIG ] || touch $CONFIG
+-  calc_wt_size
+-  while [ "$USER" = "root" ] || [ -z "$USER" ]; do
+-    if ! USER=$(whiptail --inputbox "raspi-config could not determine the default user.\\n\\nWhat user should these settings apply to?" 20 60 pi 3>&1 1>&2 2>&3); then
+-      return 0
+-    fi
+-  done
+-  while true; do
+-    if is_pi ; then
+-      MEMSIZE=$(vcgencmd get_config total_mem|cut -d= -f2)
+-      if [ $MEMSIZE -lt 1024 ]; then
+-        FMEMSIZE="${MEMSIZE}MB"
+-      else
+-        FMEMSIZE="$(expr $MEMSIZE / 1024)GB"
+-      fi
+-      FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --backtitle "$(cat /proc/device-tree/model), ${FMEMSIZE}" --menu "Setup Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Finish --ok-button Select \
+-        "1 System Options" "Configure system settings" \
+-        "2 Display Options" "Configure display settings" \
+-        "3 Interface Options" "Configure connections to peripherals" \
+-        "4 Performance Options" "Configure performance settings" \
+-        "5 Localisation Options" "Configure language and regional settings" \
+-        "6 Advanced Options" "Configure advanced settings" \
+-        "8 Update" "Update this tool to the latest version" \
+-        "9 About raspi-config" "Information about this configuration tool" \
+-        3>&1 1>&2 2>&3)
+-    else
+-      FUN=$(whiptail --title "Raspberry Pi Software Configuration Tool (raspi-config)" --menu "Setup Options" $WT_HEIGHT $WT_WIDTH $WT_MENU_HEIGHT --cancel-button Finish --ok-button Select \
+-        "1 System Options" "Configure system settings" \
+-        "2 Display Options" "Configure display settings" \
+-        "3 Interface Options" "Configure connections to peripherals" \
+-        "5 Localisation Options" "Configure language and regional settings" \
+-        "6 Advanced Options" "Configure advanced settings" \
+-        "8 Update" "Update this tool to the latest version" \
+-        "9 About raspi-config" "Information about this configuration tool" \
+-        3>&1 1>&2 2>&3)
+-    fi
+-    RET=$?
+-    if [ $RET -eq 1 ]; then
+-      do_finish
+-    elif [ $RET -eq 0 ]; then
+-      case "$FUN" in
+-        1\ *) do_system_menu ;;
+-        2\ *) do_display_menu ;;
+-        3\ *) do_interface_menu ;;
+-        4\ *) do_performance_menu ;;
+-        5\ *) do_internationalisation_menu ;;
+-        6\ *) do_advanced_menu ;;
+-        8\ *) do_update ;;
+-        9\ *) do_about ;;
+-        *) whiptail --msgbox "Programmer error: unrecognized option" 20 60 1 ;;
+-      esac || whiptail --msgbox "There was an error running option $FUN" 20 60 1
+-    else
+-      exit 1
+-    fi
+-  done
+-fi

@@ -1,0 +1,215 @@
+--- a/src/pi-greeter.c
++++ b/src/pi-greeter.c
+@@ -13,9 +13,11 @@
+ #include <config.h>
+ #endif
+ 
+-#ifdef HAVE_STDLIB_H
+ #include <stdlib.h>
+-#endif
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <gio/gunixinputstream.h>
+ 
+ #include <glib-unix.h>
+ 
+@@ -42,6 +44,7 @@
+ 
+ /* Defaults */
+ static GdkPixbuf *default_background_pixbuf = NULL;
++static GdkPixbuf *user_background_pixbuf = NULL;
+ 
+ /* Login Window Widgets */
+ static GtkWindow *login_window;
+@@ -75,7 +78,6 @@
+ 
+ static gboolean wayland = FALSE;
+ 
+-static gulong mahandler;
+ 
+ typedef struct
+ {
+@@ -271,27 +273,28 @@
+     cairo_rectangle (c, 0, 0, m_width, m_height);
+     cairo_fill (c);
+ 
+-    if (bg && strcmp (wp_mode, "color"))
++    const gchar *mode = user_background_pixbuf ? "crop" : wp_mode;
++    if (bg && strcmp (mode, "color"))
+     {
+         p_width = gdk_pixbuf_get_width (bg);
+         p_height = gdk_pixbuf_get_height (bg);
+         scale_x = (float) m_width / p_width;
+         scale_y = (float) m_height / p_height;
+ 
+-        if (!strcmp (wp_mode, "tile")) p = gdk_pixbuf_copy (bg);
++        if (!strcmp (mode, "tile")) p = gdk_pixbuf_copy (bg);
+         else
+         {
+-            if (!strcmp (wp_mode, "fit"))
++            if (!strcmp (mode, "fit"))
+             {
+                 p_width *= scale_y < scale_x ? scale_y : scale_x;
+                 p_height *= scale_y < scale_x ? scale_y : scale_x;
+             }
+-            else if (!strcmp (wp_mode, "crop"))
++            else if (!strcmp (mode, "crop"))
+             {
+-                p_width *= scale_x < scale_y ? scale_y : scale_x;
+-                p_height *= scale_x < scale_y ? scale_y : scale_x;
++                p_width = MAX (m_width, (int) (p_width * MAX (scale_x, scale_y)));
++                p_height = MAX (m_height, (int) (p_height * MAX (scale_x, scale_y)));
+             }
+-            else if (!strcmp (wp_mode, "stretch"))
++            else if (!strcmp (mode, "stretch"))
+             {
+                 p_width = m_width;
+                 p_height = m_height;
+@@ -303,9 +306,11 @@
+             else p = gdk_pixbuf_scale_simple (bg, p_width, p_height, GDK_INTERP_BILINEAR);
+         }
+         gdk_cairo_set_source_pixbuf (c, p, offset_x, offset_y);
+-        if (!strcmp (wp_mode, "tile")) cairo_pattern_set_extend (cairo_get_source (c), CAIRO_EXTEND_REPEAT);
++        if (!strcmp (mode, "tile")) cairo_pattern_set_extend (cairo_get_source (c), CAIRO_EXTEND_REPEAT);
++        else if (!strcmp (mode, "crop")) cairo_pattern_set_extend (cairo_get_source (c), CAIRO_EXTEND_PAD);
+     }
+     cairo_paint (c);
++    g_clear_object (&p);
+ }
+ 
+ static gboolean
+@@ -313,13 +318,14 @@
+ {
+     GdkWindow *wd = gtk_widget_get_window (widget);
+ 
+-    draw_background (cr, default_background_pixbuf, gdk_window_get_width (wd), gdk_window_get_height (wd));
+-    return FALSE;
+-}
+-
+-static void
+-start_authentication (const gchar *username)
+-{
++    draw_background (cr, user_background_pixbuf ? user_background_pixbuf : default_background_pixbuf, gdk_window_get_width (wd), gdk_window_get_height (wd));
++    return TRUE;
++}
++
++static void
++start_authentication (const gchar *requested_user)
++{
++    g_autofree gchar *username = g_strdup (requested_user ? requested_user : "*other");
+     gchar *data;
+     gsize data_length;
+     GError *error = NULL;
+@@ -538,6 +544,31 @@
+         return FALSE;
+ }
+ 
++static void set_user_background (const gchar *username)
++{
++    g_clear_object (&user_background_pixbuf);
++    if (username && username[0] != '*')
++    {
++        g_autofree gchar *directory = lightdm_greeter_ensure_shared_data_dir_sync (
++            greeter, username, NULL);
++        if (directory)
++        {
++            g_autofree gchar *path = g_build_filename (directory, "rpd-wallpaper.jpg", NULL);
++            int fd = open (path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++            if (fd >= 0)
++            {
++                struct stat info;
++                g_autoptr(GInputStream) stream = g_unix_input_stream_new (fd, TRUE);
++                if (fstat (fd, &info) == 0 && S_ISREG (info.st_mode) && info.st_size <= 8 * 1024 * 1024)
++                    user_background_pixbuf = gdk_pixbuf_new_from_stream_at_scale (
++                        stream, 1920, 1920, TRUE, NULL, NULL);
++            }
++        }
++    }
++    for (guint monitor = 0; monitor < MAX_SCREENS; monitor++)
++        if (bg_window[monitor]) gtk_widget_queue_draw (GTK_WIDGET (bg_window[monitor]));
++}
++
+ static void set_displayed_user (LightDMGreeter *greeter, gchar *username)
+ {
+     gchar *user_tooltip;
+@@ -563,7 +594,7 @@
+     }
+ 
+     set_login_button_label (greeter, username);
+-    //set_user_background (username);
++    set_user_background (username);
+     set_user_image (username);
+     user = lightdm_user_list_get_user_by_name (lightdm_user_list_get_instance (), username);
+     if (user)
+@@ -680,7 +711,9 @@
+ void
+ login_cb (GtkWidget *widget)
+ {
+-    g_signal_handler_block (gdk_display_get_default (), mahandler);
++    if (!prompt_active && !lightdm_greeter_get_is_authenticated (greeter))
++        return;
++    lightdm_greeter_cancel_autologin (greeter);
+     /* Reset to default screensaver values */
+     if (!wayland && lightdm_greeter_get_lock_hint (greeter))
+         XSetScreenSaver(gdk_x11_display_get_xdisplay(gdk_display_get_default ()), timeout, interval, prefer_blanking, allow_exposures);        
+@@ -1069,6 +1102,9 @@
+         g_free (value);
+     }
+ 
++    if (!default_background_pixbuf)
++        default_background_pixbuf = gdk_pixbuf_new_from_file ("/usr/share/rpd-wallpaper/sunrise.jpg", NULL);
++
+     /* Get display mode */
+     value = g_key_file_get_value (config, "greeter", "wallpaper_mode", NULL);
+     if (value)
+@@ -1077,7 +1113,7 @@
+         wp_mode = g_strdup (value);
+         g_free (value);
+     }
+-    else wp_mode = g_strdup ("color");
++    else wp_mode = g_strdup ("crop");
+ 
+     /* Set GTK+ settings */
+     value = g_key_file_get_value (config, "greeter", "gtk-theme-name", NULL);
+@@ -1236,9 +1272,11 @@
+             gtk_layer_set_anchor (bg_window[monitor], GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
+         }
+ 
+-        gtk_widget_show (GTK_WIDGET (bg_window[monitor]));
+         gtk_window_set_decorated (bg_window[monitor], FALSE);
+         g_signal_connect (G_OBJECT (bg_window[monitor]), "draw", G_CALLBACK (background_window_draw), NULL);
++        gtk_widget_show (GTK_WIDGET (bg_window[monitor]));
++        if (!wayland)
++            gdk_window_lower (gtk_widget_get_window (GTK_WIDGET (bg_window[monitor])));
+         gtk_widget_queue_draw (GTK_WIDGET (bg_window[monitor]));
+     }
+ 
+@@ -1260,10 +1298,10 @@
+     gint monitor;
+ 
+     gtk_widget_destroy (GTK_WIDGET (login_window));
+-    for (monitor = 0; monitor < gdk_display_get_n_monitors (display); monitor++)
+-    {
+-        if (monitor >= MAX_SCREENS) break;
+-        gtk_widget_destroy (GTK_WIDGET (bg_window[monitor]));
++    for (monitor = 0; monitor < MAX_SCREENS; monitor++)
++    {
++        if (bg_window[monitor]) gtk_widget_destroy (GTK_WIDGET (bg_window[monitor]));
++        bg_window[monitor] = NULL;
+     }
+     draw_windows ();
+ }
+@@ -1327,10 +1365,11 @@
+ 
+     draw_windows ();
+ 
+-    mahandler = g_signal_connect (gdk_display_get_default (), "monitor-added", G_CALLBACK (on_mon_add), NULL);
++    g_signal_connect (gdk_display_get_default (), "monitor-added", G_CALLBACK (on_mon_add), NULL);
+ 
+     gtk_main ();
+ 
++    g_clear_object (&user_background_pixbuf);
+     if (default_background_pixbuf) g_object_unref (default_background_pixbuf);
+     if (default_background_color) gdk_rgba_free (default_background_color);
+     if (default_user_pixbuf) g_object_unref (default_user_pixbuf);

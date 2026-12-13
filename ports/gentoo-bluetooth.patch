@@ -1,0 +1,84 @@
+--- a/src/bluetooth.c
++++ b/src/bluetooth.c
+@@ -269,7 +269,7 @@
+ 
+     if (bt->rfkill == FALSE) return -2;
+ 
+-    fp = popen ("/usr/sbin/rfkill list bluetooth | grep 'Soft blocked'", "r");
++    fp = popen ("LC_ALL=C /usr/bin/rfkill list bluetooth | grep 'Soft blocked'", "r");
+     if (fp)
+     {
+         if (getline (&line, &len, fp) > 0)
+@@ -288,21 +288,12 @@
+ 
+ static void toggle_bt (GtkWidget *, gpointer user_data)
+ {
+-    BluetoothPlugin *bt = (BluetoothPlugin *) user_data;
+-
+-    if (bt_enabled (bt))
+-    {
+-        system ("/usr/sbin/rfkill block bluetooth");
+-        if (bt->flash_timer) g_source_remove (bt->flash_timer);
+-        bt->flash_timer = 0;
+-        wrap_set_taskbar_icon (bt, bt->tray_icon, "bluetooth-inactive");
+-    }
+-    else
+-    {
+-        system ("/usr/sbin/rfkill unblock bluetooth");
+-        set_powered (bt, TRUE);
+-        wrap_set_taskbar_icon (bt, bt->tray_icon, "bluetooth");
+-    }
++    BluetoothPlugin *bt = user_data;
++    gchar *argv[] = { "/usr/bin/rpd-bluetooth",
++        bt->objmanager && bt_enabled (bt) == 1 ? "off" : "on", NULL };
++    g_autoptr(GError) error = NULL;
++    if (!g_spawn_async (NULL, argv, NULL, 0, NULL, NULL, NULL, &error))
++        g_warning ("Bluetooth: %s", error->message);
+ }
+ 
+ /* Find an object manager and set up the callbacks to monitor the DBus for BlueZ objects.
+@@ -591,6 +582,7 @@
+     BluetoothPlugin * bt = (BluetoothPlugin *) user_data;
+     DEBUG ("Name %s unowned on DBus", name);
+     clear (bt);
++    update_icon (bt);
+ }
+ 
+ /* Object manager callbacks - we only really care about objects added, removed or with changed properties */
+@@ -1991,7 +1983,13 @@
+     gtk_menu_set_reserve_toggle_size (GTK_MENU (bt->menu), TRUE);
+ 
+     bt_state = bt_enabled (bt);
+-    if ((bt_state == -2 && bt->adapter == NULL) || bt_state == -1)
++    if (!bt->objmanager && bt_state >= 0)
++    {
++        item = gtk_menu_item_new_with_label (_("Turn On Bluetooth"));
++        g_signal_connect (item, "activate", G_CALLBACK (toggle_bt), bt);
++        gtk_menu_shell_append (GTK_MENU_SHELL (bt->menu), item);
++    }
++    else if ((bt_state == -2 && bt->adapter == NULL) || bt_state == -1)
+     {
+         // warn if no BT hardware detected
+         item = gtk_menu_item_new_with_label (_("No Bluetooth adapter found"));
+@@ -2068,8 +2066,10 @@
+ 
+     if (!bt->objmanager)
+     {
+-        gtk_widget_hide (bt->plugin);
+-        gtk_widget_set_sensitive (bt->plugin, FALSE);
++        gboolean available = bt_enabled (bt) >= 0;
++        wrap_set_taskbar_icon (bt, bt->tray_icon, "bluetooth-inactive");
++        gtk_widget_set_visible (bt->plugin, available);
++        gtk_widget_set_sensitive (bt->plugin, available);
+         return;
+     }
+ 
+@@ -2174,7 +2174,7 @@
+     clear (bt);
+ 
+     // Is rfkill installed?
+-    FILE *fp = popen ("test -e /usr/sbin/rfkill", "r");
++    FILE *fp = popen ("test -e /usr/bin/rfkill", "r");
+     if (pclose (fp)) bt->rfkill = FALSE;
+     else bt->rfkill = TRUE;
+ 

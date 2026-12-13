@@ -1,0 +1,25 @@
+--- a/src/rasputin.c
++++ b/src/rasputin.c
+@@ -142,6 +142,22 @@
+ 
+ static void on_set_keyboard_ext (GtkButton *btn, gpointer ptr)
+ {
++    if (g_getenv ("WAYLAND_DISPLAY") ||
++        g_strcmp0 (g_getenv ("XDG_SESSION_TYPE"), "wayland") == 0)
++    {
++        gchar *argv[] = { "/usr/bin/rpd-keyboard-layout", NULL };
++        g_autoptr(GError) error = NULL;
++        if (!g_spawn_async (NULL, argv, NULL, 0, NULL, NULL, NULL, &error))
++        {
++            GtkWidget *dialog = gtk_message_dialog_new (
++                GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (btn))),
++                GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE,
++                "%s", error->message);
++            gtk_dialog_run (GTK_DIALOG (dialog));
++            gtk_widget_destroy (dialog);
++        }
++        return;
++    }
+     call_plugin_func ("on_set_keyboard");
+ }
+ 

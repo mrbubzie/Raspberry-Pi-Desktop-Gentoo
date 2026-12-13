@@ -1,0 +1,385 @@
+--- a/src/updater.c
++++ b/src/updater.c
+@@ -33,7 +33,7 @@
+ #include "updater.h"
+ 
+ #define I_KNOW_THE_PACKAGEKIT_GLIB2_API_IS_SUBJECT_TO_CHANGE
+-#include <packagekit-glib2/packagekit.h>
++#include <gio/gio.h>
+ 
+ /*----------------------------------------------------------------------------*/
+ /* Typedefs and macros                                                        */
+@@ -64,16 +64,10 @@
+ static gboolean net_available (void);
+ static void check_destroyed (UpdaterPlugin *up);
+ static void check_for_updates (gpointer user_data);
+-static gpointer refresh_update_cache (gpointer data);
+-static void refresh_cache_done (PkTask *task, GAsyncResult *res, gpointer data);
+-static gboolean filter_fn (PkPackage *package, gpointer user_data);
+-static void check_updates_done (PkClient *client, GAsyncResult *res, gpointer data);
++static void check_updates_done (GObject *process, GAsyncResult *result, gpointer data);
+ static void install_updates (GtkWidget *widget, gpointer user_data);
+-static void launch_installer (void);
++static void launch_installer (gboolean install);
+ static void show_updates (GtkWidget *widget, gpointer user_data);
+-static void handle_close_update_dialog (GtkButton *button, gpointer user_data);
+-static void handle_close_and_install (GtkButton *button, gpointer user_data);
+-static gint delete_update_dialog (GtkWidget *widget, GdkEvent *event, gpointer user_data);
+ static void show_menu (UpdaterPlugin *up);
+ static void hide_menu (UpdaterPlugin *up);
+ static void update_icon (UpdaterPlugin *up, gboolean hide);
+@@ -92,8 +86,7 @@
+ 
+ static gboolean net_available (void)
+ {
+-    if (system ("hostname -I | grep -q \\\\.") == 0) return TRUE;
+-    else return FALSE;
++    return g_network_monitor_get_network_available (g_network_monitor_get_default ());
+ }
+ 
+ static void check_destroyed (UpdaterPlugin *up)
+@@ -113,123 +106,67 @@
+ 
+ static void check_for_updates (gpointer user_data)
+ {
+-    UpdaterPlugin *up = (UpdaterPlugin *) user_data;
+-
+-    if (!net_available ())
+-    {
+-        DEBUG ("No network connection - update check failed");
+-        up->reloading = FALSE;
+-        return;
+-    }
+-
++    UpdaterPlugin *up = user_data;
+     if (up->checking) return;
+-    up->checking = TRUE;
+-
+-    DEBUG ("Checking for updates");
+-    g_thread_new (NULL, refresh_update_cache, up);
+-}
+-
+-static gpointer refresh_update_cache (gpointer data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) data;
+-    PkTask *task = pk_task_new ();
+-    pk_task_refresh_cache_async (task, TRUE, up->cancellable, NULL, NULL, (GAsyncReadyCallback) refresh_cache_done, data);
+-    return NULL;
+-}
+-
+-static void refresh_cache_done (PkTask *task, GAsyncResult *res, gpointer data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) data;
+-
+-    if (up->destroyed)
+-    {
+-        g_object_unref (task);
+-        g_object_unref (up->cancellable);
+-        g_free (up);
+-        return;
+-    }
+ 
+     GError *error = NULL;
+-    pk_task_generic_finish (task, res, &error);
+-
+-    if (error != NULL)
+-    {
+-        DEBUG ("Error updating cache - %s", error->message);
+-        g_error_free (error);
+-        g_object_unref (task);
++    GSubprocess *process = g_subprocess_new (
++        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE,
++        &error, "/usr/bin/rpd-emerge-updates", NULL);
++    if (!process)
++    {
++        g_warning ("Update check: %s", error->message);
++        g_clear_error (&error);
+         check_destroyed (up);
+         return;
+     }
+ 
+-    DEBUG ("Cache updated - comparing versions");
+-    pk_client_get_updates_async (PK_CLIENT (task), PK_FILTER_ENUM_NONE, up->cancellable, NULL, NULL, (GAsyncReadyCallback) check_updates_done, data);
+-}
+-
+-static gboolean filter_fn (PkPackage *package, gpointer)
+-{
+-    PkInfoEnum info = pk_package_get_info (package);
+-	switch (info)
+-    {
+-        case PK_INFO_ENUM_LOW:
+-        case PK_INFO_ENUM_NORMAL:
+-        case PK_INFO_ENUM_IMPORTANT:
+-        case PK_INFO_ENUM_SECURITY:
+-        case PK_INFO_ENUM_BUGFIX:
+-        case PK_INFO_ENUM_ENHANCEMENT:  return TRUE;
+-                                        break;
+-
+-        default:                        return FALSE;
+-                                        break;
+-    }
+-}
+-
+-static void check_updates_done (PkClient *client, GAsyncResult *res, gpointer data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) data;
+-    PkPackageSack *sack = NULL, *fsack;
+-
+-    if (up->destroyed)
+-    {
+-        g_object_unref (client);
+-        g_object_unref (up->cancellable);
+-        g_free (up);
+-        return;
+-    }
+-
+-    GError *error = NULL;
+-    PkResults *results = pk_client_generic_finish (client, res, &error);
+-
+-    if (error != NULL)
+-    {
+-        DEBUG ("Error comparing versions - %s", error->message);
+-        g_error_free (error);
+-        g_object_unref (client);
+-        check_destroyed (up);
+-        return;
+-    }
+-
+-    sack = pk_results_get_package_sack (results);
+-    fsack = pk_package_sack_filter (sack, filter_fn, data);
+-
+-    up->n_updates = pk_package_sack_get_size (fsack);
+-    if (up->ids != NULL) g_strfreev (up->ids);
+-    if (up->n_updates > 0)
+-    {
+-        DEBUG ("Check complete - %d updates available", up->n_updates);
+-        up->ids = pk_package_sack_get_ids (fsack);
+-        if (!up->reloading) wrap_notify (up->panel, _("Updates are available\nClick the update icon to install"));
+-    }
+-    else
+-    {
+-        DEBUG ("Check complete - no updates available");
+-        up->ids = NULL;
+-    }
+-    update_icon (up, FALSE);
+-
+-    if (sack) g_object_unref (sack);
+-    g_object_unref (fsack);
+-    g_object_unref (results);
+-    g_object_unref (client);
++    up->checking = TRUE;
++    update_icon (up, TRUE);
++    g_subprocess_communicate_utf8_async (process, NULL, up->cancellable,
++        check_updates_done, up);
++    g_object_unref (process);
++}
++
++static void check_updates_done (GObject *source, GAsyncResult *result, gpointer data)
++{
++    UpdaterPlugin *up = data;
++    GSubprocess *process = G_SUBPROCESS (source);
++    g_autoptr(GError) error = NULL;
++    g_autofree gchar *output = NULL;
++    g_autofree gchar *diagnostic = NULL;
++    gboolean finished = g_subprocess_communicate_utf8_finish (
++        process, result, &output, &diagnostic, &error);
++
++    if (!up->destroyed)
++    {
++        int status = finished && g_subprocess_get_if_exited (process)
++            ? g_subprocess_get_exit_status (process) : -1;
++        if (status == 0 || status == 2)
++        {
++            g_auto(GStrv) lines = g_strsplit (status == 0 ? output : "", "\n", -1);
++            GPtrArray *packages = g_ptr_array_new ();
++            for (gchar **line = lines; *line; line++)
++            {
++                g_auto(GStrv) fields = g_strsplit (*line, " ", 4);
++                if (g_strv_length (fields) == 4 && !strcmp (fields[2], "->"))
++                    g_ptr_array_add (packages, g_strdup_printf (
++                        "%s;%s;", fields[0], fields[3]));
++            }
++            int previous = up->n_updates;
++            up->n_updates = packages->len;
++            g_ptr_array_add (packages, NULL);
++            g_strfreev (up->ids);
++            up->ids = (gchar **) g_ptr_array_free (packages, FALSE);
++            if (up->n_updates && !previous && !up->reloading)
++                wrap_notify (up->panel, _("Updates are available\nClick the update icon to install"));
++        }
++        else
++            g_warning ("Update check failed: %s",
++                error ? error->message : diagnostic ? diagnostic : "rpd-emerge-updates terminated");
++        update_icon (up, FALSE);
++    }
++
+     check_destroyed (up);
+ }
+ 
+@@ -240,12 +177,12 @@
+ 
+ static void install_updates (GtkWidget *, gpointer)
+ {
+-    launch_installer ();
+-}
+-
+-static void launch_installer (void)
+-{
+-    char *cmd[2] = {"gui-updater", NULL};
++    launch_installer (TRUE);
++}
++
++static void launch_installer (gboolean install)
++{
++    char *cmd[] = {"/usr/bin/gui-updater", install ? "--install" : NULL, NULL};
+ 
+     g_spawn_async (NULL, cmd, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+ }
+@@ -255,73 +192,9 @@
+ /* Dialog box showing pending updates                                         */
+ /*----------------------------------------------------------------------------*/
+ 
+-static void show_updates (GtkWidget *, gpointer user_data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) user_data;
+-    GtkBuilder *builder;
+-    GtkWidget *update_list;
+-    GtkCellRenderer *trend = gtk_cell_renderer_text_new ();
+-    int count;
+-    char buffer[1024], *ptr, *ver;
+-
+-    textdomain (GETTEXT_PACKAGE);
+-
+-    builder = gtk_builder_new_from_file (PACKAGE_DATA_DIR "/ui/lxplug-updater.ui");
+-    up->update_dlg = (GtkWidget *) gtk_builder_get_object (builder, "update_dlg");
+-    g_signal_connect (gtk_builder_get_object (builder, "btn_install"), "clicked", G_CALLBACK (handle_close_and_install), up);
+-    g_signal_connect (gtk_builder_get_object (builder, "btn_close"), "clicked", G_CALLBACK (handle_close_update_dialog), up);
+-    g_signal_connect (up->update_dlg, "delete_event", G_CALLBACK (delete_update_dialog), up);
+-
+-    GtkListStore *ls = gtk_list_store_new (2, G_TYPE_STRING, G_TYPE_STRING);
+-    count = 0;
+-    while (count < up->n_updates)
+-    {
+-        g_strlcpy (buffer, up->ids[count], sizeof (buffer));
+-        ptr = buffer;
+-        while (*ptr != ';') ptr++;
+-        *ptr = 0;
+-        ptr++;
+-        ver = ptr;
+-        while (*ptr != ';') ptr++;
+-        *ptr = 0;
+-        gtk_list_store_insert_with_values (ls, NULL, count, 0, buffer, 1, ver, -1);
+-        count++;
+-    }
+-
+-    update_list = (GtkWidget *) gtk_builder_get_object (builder, "update_list");
+-    gtk_tree_view_insert_column_with_attributes (GTK_TREE_VIEW (update_list), -1, "Package", trend, "text", 0, NULL);
+-    gtk_tree_view_insert_column_with_attributes (GTK_TREE_VIEW (update_list), -1, "Version", trend, "text", 1, NULL);
+-    gtk_tree_view_set_model (GTK_TREE_VIEW (update_list), GTK_TREE_MODEL (ls));
+-
+-    gtk_widget_show_all (up->update_dlg);
+-}
+-
+-static void handle_close_update_dialog (GtkButton *, gpointer user_data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) user_data;
+-    if (up->update_dlg)
+-    {
+-        gtk_widget_destroy (up->update_dlg);
+-        up->update_dlg = NULL;
+-    }
+-}
+-
+-static void handle_close_and_install (GtkButton *, gpointer user_data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) user_data;
+-    if (up->update_dlg)
+-    {
+-        gtk_widget_destroy (up->update_dlg);
+-        up->update_dlg = NULL;
+-    }
+-    launch_installer ();
+-}
+-
+-static gint delete_update_dialog (GtkWidget *, GdkEvent *, gpointer user_data)
+-{
+-    UpdaterPlugin *up = (UpdaterPlugin *) user_data;
+-    handle_close_update_dialog (NULL, up);
+-    return TRUE;
++static void show_updates (GtkWidget *, gpointer)
++{
++    launch_installer (FALSE);
+ }
+ 
+ 
+@@ -339,12 +212,10 @@
+ 
+     item = gtk_menu_item_new_with_label (_("Show Updates..."));
+     g_signal_connect (G_OBJECT (item), "activate", G_CALLBACK (show_updates), up);
+-    if (up->update_dlg && gtk_widget_is_visible (up->update_dlg)) gtk_widget_set_sensitive (item, FALSE);
+     gtk_menu_shell_append (GTK_MENU_SHELL (up->menu), item);
+ 
+     item = gtk_menu_item_new_with_label (_("Install Updates"));
+     g_signal_connect (G_OBJECT (item), "activate", G_CALLBACK (install_updates), up);
+-    if (up->update_dlg && gtk_widget_is_visible (up->update_dlg)) gtk_widget_set_sensitive (item, FALSE);
+     gtk_menu_shell_append (GTK_MENU_SHELL (up->menu), item);
+ 
+     gtk_widget_show_all (up->menu);
+@@ -366,19 +237,14 @@
+ /* Icon                                                                       */
+ /*----------------------------------------------------------------------------*/
+ 
+-static void update_icon (UpdaterPlugin *up, gboolean hide)
+-{
+-    /* if updates are available, show the icon */
+-    if (up->n_updates && !hide)
+-    {
+-        gtk_widget_show_all (up->plugin);
+-        gtk_widget_set_sensitive (up->plugin, TRUE);
+-    }
+-    else
+-    {
+-        gtk_widget_hide (up->plugin);
+-        gtk_widget_set_sensitive (up->plugin, FALSE);
+-    }
++static void update_icon (UpdaterPlugin *up, gboolean checking)
++{
++    const gchar *tooltip = checking ? _("Checking for updates…") :
++        up->n_updates ? _("Updates are available - click to install") :
++        _("System Updates");
++    gtk_widget_set_tooltip_text (up->plugin, tooltip);
++    gtk_widget_show_all (up->plugin);
++    gtk_widget_set_sensitive (up->plugin, TRUE);
+ }
+ 
+ 
+@@ -436,6 +302,9 @@
+ void updater_update_display (UpdaterPlugin *up)
+ {
+     wrap_set_taskbar_icon (up, up->tray_icon, "update-avail");
++    if (gtk_image_get_storage_type (GTK_IMAGE (up->tray_icon)) == GTK_IMAGE_EMPTY)
++        gtk_image_set_from_icon_name (GTK_IMAGE (up->tray_icon),
++            "system-software-update-symbolic", GTK_ICON_SIZE_MENU);
+ }
+ 
+ void updater_set_values (UpdaterPlugin *up)
+@@ -476,7 +345,10 @@
+     up->tray_icon = gtk_image_new ();
+     gtk_container_add (GTK_CONTAINER (up->plugin), up->tray_icon);
+     wrap_set_taskbar_icon (up, up->tray_icon, "update-avail");
+-    gtk_widget_set_tooltip_text (up->tray_icon, _("Updates are available - click to install"));
++    if (gtk_image_get_storage_type (GTK_IMAGE (up->tray_icon)) == GTK_IMAGE_EMPTY)
++        gtk_image_set_from_icon_name (GTK_IMAGE (up->tray_icon),
++            "system-software-update-symbolic", GTK_ICON_SIZE_MENU);
++    gtk_widget_set_tooltip_text (up->tray_icon, _("System Updates"));
+ 
+     /* Set up button */
+     gtk_button_set_relief (GTK_BUTTON (up->plugin), GTK_RELIEF_NONE);
+@@ -494,6 +366,7 @@
+     up->reloading = reload;
+     up->timer = 0;
+     up->idle_timer = 0;
++    update_icon (up, FALSE);
+ 
+     /* Start timed events to monitor status - don't bother if the wizard is running, as it checks anyway */
+     if (system ("ps ax | grep -v grep | grep -q piwiz"))
