@@ -1,0 +1,72 @@
+name: Raspberry Pi Desktop for Gentoo OpenRC ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Native ARM64 runner label
+        type: string
+        default: ubuntu-24.04-arm
+      stage_image:
+        description: Official Gentoo ARM64 OpenRC stage3 image tag or digest
+        type: string
+        default: gentoo/stage3:arm64-openrc
+      build_jobs:
+        description: Compiler parallelism
+        type: string
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    env:
+      GENTOO_STAGE: ${{ inputs.stage_image }}
+      RPD_JOBS: ${{ inputs.build_jobs }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the Gentoo ARM64 OpenRC base
+        run: |
+          test "$(uname -m)" = aarch64
+          [[ "$RPD_JOBS" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GENTOO_STAGE" == gentoo/stage3:* || "$GENTOO_STAGE" == gentoo/stage3@sha256:* ]]
+          docker pull --platform linux/arm64 "$GENTOO_STAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$GENTOO_STAGE")
+          docker run --rm --platform linux/arm64 "$digest" /bin/bash -ec \
+            'test -x /sbin/openrc && test -x /usr/bin/emerge && test "$(uname -m)" = aarch64'
+          printf 'GENTOO_STAGE_DIGEST=%s\n' "$digest" >> "$GITHUB_ENV"
+
+      - name: Build the Portage binary package repository
+        run: |
+          mkdir output
+          docker run --rm --platform linux/arm64 \
+            -e RPD_JOBS -e GENTOO_STAGE_DIGEST \
+            -v "$PWD:/kit:ro" -v "$PWD/output:/output" \
+            "$GENTOO_STAGE_DIGEST" /bin/bash /kit/build-in-container.sh /output
+
+      - name: Install and verify on a clean stage3 with networking disabled
+        run: |
+          docker run --rm --network none --platform linux/arm64 \
+            -v "$PWD:/kit:ro" -v "$PWD/output:/output:ro" \
+            "$GENTOO_STAGE_DIGEST" /bin/bash /kit/verify-offline.sh /output/rpd-gentoo-offline
+
+      - name: Pack the verified repository
+        run: |
+          tar -C output -cf - rpd-gentoo-offline | zstd -T0 -3 -o rpd-gentoo-arm64-offline.tar.zst
+          sha256sum rpd-gentoo-arm64-offline.tar.zst > rpd-gentoo-arm64-offline.tar.zst.sha256
+          # Individual GitHub artifact files have a size limit.
+          split -b 1800M -d rpd-gentoo-arm64-offline.tar.zst rpd-gentoo-arm64-offline.tar.zst.part-
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpd-gentoo-arm64-offline
+          path: |
+            rpd-gentoo-arm64-offline.tar.zst.part-*
+            rpd-gentoo-arm64-offline.tar.zst.sha256
+          if-no-files-found: error
+          compression-level: 0
