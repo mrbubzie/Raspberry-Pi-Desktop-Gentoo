@@ -1,0 +1,449 @@
+{
+  "suite": "trixie",
+  "base_url": "https://archive.raspberrypi.com/debian/",
+  "release_date": "Wed, 02 Dec 2026 17:13:37 UTC",
+  "inrelease_sha256": "069a6531af826250cc599b0b500fe10df1a0842b398faa49504d43df49fa1fdc",
+  "packages": {
+    "agnostics": {
+      "version": "1.7",
+      "architecture": "arm64",
+      "filename": "pool/main/a/agnostics/agnostics_1.7_arm64.deb",
+      "sha256": "fcbf596fc4d9bd1aa31bf3645ad6415f17319ef8a23b608134dc330e99cd13e0",
+      "size": "31612"
+    },
+    "autotouch": {
+      "version": "0.1",
+      "architecture": "all",
+      "filename": "pool/main/a/autotouch/autotouch_0.1_all.deb",
+      "sha256": "2b0b9c3825585b10b771a6e1da3d6cf5fe4c5994f227e1e6f4ee4f08b64e9432",
+      "size": "2724"
+    },
+    "fonts-nunito-sans": {
+      "version": "1.0",
+      "architecture": "all",
+      "filename": "pool/main/f/fonts-nunito-sans/fonts-nunito-sans_1.0_all.deb",
+      "sha256": "3bf5a80dd44e1392613406c67514043ae4332714d0043bec91452b5756389945",
+      "size": "545278"
+    },
+    "gui-pkinst": {
+      "version": "0.25",
+      "architecture": "arm64",
+      "filename": "pool/main/g/gui-pkinst/gui-pkinst_0.25_arm64.deb",
+      "sha256": "7924befa13226cb2a15e353024ec710576f974bb22e2ad8a3f02b91fa9994376",
+      "size": "192048"
+    },
+    "gui-runcmd": {
+      "version": "0.3",
+      "architecture": "arm64",
+      "filename": "pool/main/g/gui-runcmd/gui-runcmd_0.3_arm64.deb",
+      "sha256": "b6822b16e377160b8cd19e5612a22ea6fe7edb4cbb0356e2b9aa3c8608a34088",
+      "size": "25950"
+    },
+    "gui-screenshot": {
+      "version": "0.2",
+      "architecture": "arm64",
+      "filename": "pool/main/g/gui-screenshot/gui-screenshot_0.2_arm64.deb",
+      "sha256": "23c5e6d6b2644e6997a7fbf1817073b1a02be00af9d3176c1244cbaf2cf9e0fd",
+      "size": "13442"
+    },
+    "gui-updater": {
+      "version": "1.7",
+      "architecture": "arm64",
+      "filename": "pool/main/g/gui-updater/gui-updater_1.7_arm64.deb",
+      "sha256": "f76f1ccdb173095a57a7be3d39e6f4814777e0c898a6cda86decf510addd8770",
+      "size": "12300"
+    },
+    "libwidevinecdm0": {
+      "version": "4.10.2662.3+1",
+      "architecture": "arm64",
+      "filename": "pool/main/w/widevine/libwidevinecdm0_4.10.2662.3+1_arm64.deb",
+      "sha256": "0e87823a228246f4f1c7c90ac48c5f888d0607d028ac0ffd17fe610d548f5bb3",
+      "size": "7500512"
+    },
+    "merp": {
+      "version": "0.4",
+      "architecture": "arm64",
+      "filename": "pool/main/m/merp/merp_0.4_arm64.deb",
+      "sha256": "a07bc5d0810532b6369f4d5fb7a06f1a2d90588f747b5173296ddf671a70322b",
+      "size": "32552"
+    },
+    "pcmanfm-pi": {
+      "version": "1.13",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pcmanfm-pi/pcmanfm-pi_1.13_arm64.deb",
+      "sha256": "5c87d158ff74520b038efb31af83e1230a60d18b9050333f76f4c4efa141d3de",
+      "size": "1339878"
+    },
+    "pi-greeter": {
+      "version": "1.3",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pi-greeter/pi-greeter_1.3_arm64.deb",
+      "sha256": "b6fd03bd7f380f0b9a8c56458857966e6483103106e9f6941f1153ae0cb7aa41",
+      "size": "48760"
+    },
+    "pi-package": {
+      "version": "0.20",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pi-package/pi-package_0.20_arm64.deb",
+      "sha256": "c1a3e00242df0e4a0b5f1c841b02e20dc1095ca63b628d5dd69798750f63beef",
+      "size": "99536"
+    },
+    "pi-package-data": {
+      "version": "0.20",
+      "architecture": "all",
+      "filename": "pool/main/p/pi-package/pi-package-data_0.20_all.deb",
+      "sha256": "44cb577be8d979046d7fcd84bdf3cc88869ccda3f8b7ee3f2f208c8281336f88",
+      "size": "1055348"
+    },
+    "pi-package-session": {
+      "version": "0.20",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pi-package/pi-package-session_0.20_arm64.deb",
+      "sha256": "77e5488711b1bcf019751a238e8c6d3e978c56818fa596035b78b664d03a693f",
+      "size": "76560"
+    },
+    "pipanel": {
+      "version": "1:2.28",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pipanel/pipanel_2.28_arm64.deb",
+      "sha256": "52167e8300710cb404c8e365f68ec5e46386dc8e77fa68dda1becafcca96dd28",
+      "size": "83228"
+    },
+    "pished": {
+      "version": "0.11",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pished/pished_0.11_arm64.deb",
+      "sha256": "d6bd1fb028be976612a7a0f9e20ba1c54a7f4f1fb3809dbe002c866510183913",
+      "size": "20138"
+    },
+    "pishutdown": {
+      "version": "0.43",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pishutdown/pishutdown_0.43_arm64.deb",
+      "sha256": "833cfea4cc8b6b1bed324891236960e0b99216226d2d873ed2a245688dbeaec4",
+      "size": "26484"
+    },
+    "pixtrix-icons": {
+      "version": "0.6",
+      "architecture": "all",
+      "filename": "pool/main/p/pixtrix-icons/pixtrix-icons_0.6_all.deb",
+      "sha256": "e2ae49a5bee4c85977bf42f5e7edb0452ccb9160588aa23bf2a58e8ff27b7f59",
+      "size": "1560716"
+    },
+    "pixtrix-theme": {
+      "version": "0.7",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pixtrix-theme/pixtrix-theme_0.7_arm64.deb",
+      "sha256": "9f31eb49729adf946608db46a825f8a542522bb39715db45700d4d66c2ed80d5",
+      "size": "105860"
+    },
+    "pplug-ejecter-data": {
+      "version": "1.20",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-ejecter/pplug-ejecter-data_1.20_arm64.deb",
+      "sha256": "b732015f19ff0b5660fbee58a16e0431f10c485b144d66e226061dba28c2b521",
+      "size": "7854"
+    },
+    "pplug-netman-schema": {
+      "version": "1.19",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-netman/pplug-netman-schema_1.19_arm64.deb",
+      "sha256": "df07716dff7821b282fa3aebe70ad848c608ca9d2868eb7e4a994f12cc2f9ab6",
+      "size": "4546"
+    },
+    "pplug-power-data": {
+      "version": "1.16",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-power/pplug-power-data_1.16_arm64.deb",
+      "sha256": "6c2fffd780559a6aa615db8d0114b03db10971c792a89e899aecc01742058cd6",
+      "size": "22114"
+    },
+    "pplug-updater-data": {
+      "version": "1.15",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-updater/pplug-updater-data_1.15_arm64.deb",
+      "sha256": "a40c69dff4d17ee528e376e149960c864e29f7275cca9e43655d62c1c0d80f15",
+      "size": "7008"
+    },
+    "python3-picamera2": {
+      "version": "0.3.39-1",
+      "architecture": "all",
+      "filename": "pool/main/p/picamera2/python3-picamera2_0.3.39-1_all.deb",
+      "sha256": "80422548f6ea890c3e540f2aea63e4ad217f0cc691cdfaf70474cc17777a2ae5",
+      "size": "123592"
+    },
+    "python3-videodev2": {
+      "version": "0.0.4-1",
+      "architecture": "all",
+      "filename": "pool/main/v/videodev2/python3-videodev2_0.0.4-1_all.deb",
+      "sha256": "d44ccfd3447c481319ee6e148971079aa900d506d1dc0b7ec566cfffdb97da9b",
+      "size": "50700"
+    },
+    "raindrop": {
+      "version": "1.24",
+      "architecture": "arm64",
+      "filename": "pool/main/r/raindrop/raindrop_1.24_arm64.deb",
+      "sha256": "f85e15f52dd0557a1db0786fe4d4125b690ec93b831db2f928ef647936c2ddc1",
+      "size": "67704"
+    },
+    "rasputin": {
+      "version": "1.11",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rasputin/rasputin_1.11_arm64.deb",
+      "sha256": "52f766df411d80086eabee11d1add457feaa55c46ae6c3081792ef9f4c795de3",
+      "size": "53394"
+    },
+    "rp-prefapps": {
+      "version": "1.22",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rp-prefapps/rp-prefapps_1.22_arm64.deb",
+      "sha256": "2e8a42ee13553ba0bf8f6b203fd78090cbaf71ae60427e2db1e571c09075675b",
+      "size": "114774"
+    },
+    "rpcc": {
+      "version": "0.22",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpcc/rpcc_0.22_arm64.deb",
+      "sha256": "cb5de6c5c5d923c1beb65b422daddf012a17581363a66418975037863ced5c0f",
+      "size": "24366"
+    },
+    "rpd-plym-splash": {
+      "version": "0.49",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpd-plym-splash/rpd-plym-splash_0.49_arm64.deb",
+      "sha256": "2eec615dd4b023643c9a43b3bfe4fa4a1b9160fb756d1847f99ceda8a37d4ff5",
+      "size": "53598"
+    },
+    "rpd-wallpaper": {
+      "version": "0.6",
+      "architecture": "all",
+      "filename": "pool/main/r/rpd-wallpaper/rpd-wallpaper_0.6_all.deb",
+      "sha256": "7bba423a21dedf13a601a95fdacb0e6b2c3aa2a67656e5c4917f4599828ef12b",
+      "size": "27686532"
+    },
+    "rpd-wallpaper-trixie": {
+      "version": "0.1",
+      "architecture": "all",
+      "filename": "pool/main/r/rpd-wallpaper-trixie/rpd-wallpaper-trixie_0.1_all.deb",
+      "sha256": "3d5060b43b8c63c079dc96fd47ea7d04c942bad0474dd45cce86103eed42a028",
+      "size": "46370018"
+    },
+    "rpi-chromium-mods": {
+      "version": "20261111",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpi-chromium-mods/rpi-chromium-mods_20261111_arm64.deb",
+      "sha256": "ef91c10081e37cb4ec608586ca188faa20ef840c35ad3158950e54e17f6c5336",
+      "size": "5970"
+    },
+    "rpi-connect": {
+      "version": "2.16.0",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpi-connect/rpi-connect_2.16.0_arm64.deb",
+      "sha256": "b45b6624d9d0684a92366e501fdcb45c14da331ebcb9d4e39f29dce0382747f7",
+      "size": "9026816"
+    },
+    "rpi-firefox-mods": {
+      "version": "20251016",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpi-firefox-mods/rpi-firefox-mods_20251016_arm64.deb",
+      "sha256": "bef6de3e5b0ec7c87bcbeee568ad8912dc96c6e7d242bf0b84ab0649fbba5192",
+      "size": "3543578"
+    },
+    "rpi-gui-nop": {
+      "version": "0.1.1",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpi-gui-nop/rpi-gui-nop_0.1.1_arm64.deb",
+      "sha256": "5255b5602e641663421c2568d524f9d694f9f9d1d7b779d78cd3bcea86bcc506",
+      "size": "183092"
+    },
+    "rpi-userguide": {
+      "version": "1.4",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpi-userguide/rpi-userguide_1.4_arm64.deb",
+      "sha256": "f52ec640cad2992626f8790a6afe8a6177185173297e351c32a1b3413d42ffc5",
+      "size": "47221668"
+    },
+    "rpinters": {
+      "version": "1.13",
+      "architecture": "arm64",
+      "filename": "pool/main/r/rpinters/rpinters_1.13_arm64.deb",
+      "sha256": "ea82c029f9a2a5c13d94fdc0556dcf3e71e8900efd632cb709367806c8ad38b0",
+      "size": "315740"
+    },
+    "sudopwd": {
+      "version": "0.3",
+      "architecture": "arm64",
+      "filename": "pool/main/s/sudopwd/sudopwd_0.3_arm64.deb",
+      "sha256": "1f352eee4d40d836e6252bc2c0899c6f686e18792c534806debd55e5e4d4b497",
+      "size": "6434"
+    },
+    "wf-panel-pi": {
+      "version": "1.43",
+      "architecture": "arm64",
+      "filename": "pool/main/w/wf-panel-pi/wf-panel-pi_1.43_arm64.deb",
+      "sha256": "42973344bcce1f7bd91eb1ac1687357bdb5b1caabe42b061e0c1975bcb8661fb",
+      "size": "204512"
+    },
+    "wfplug-batt": {
+      "version": "1.12",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-batt/wfplug-batt_1.12_arm64.deb",
+      "sha256": "9ca0af6e8e5621905fab16b214da3a9c3e71879d32e71a22382c5a71efc34f8a",
+      "size": "20318"
+    },
+    "wfplug-bluetooth": {
+      "version": "1.15",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-bluetooth/wfplug-bluetooth_1.15_arm64.deb",
+      "sha256": "275cf6defe27e3db0f7a8d7be07900b1a7675c61786d60301b18f4f0c0b42e3c",
+      "size": "39866"
+    },
+    "wfplug-clock": {
+      "version": "1.14",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-clock/wfplug-clock_1.14_arm64.deb",
+      "sha256": "62edf07fc3ed4915da11958bb4b9ebefd06dbe043f1444c811538c65a61a2499",
+      "size": "11972"
+    },
+    "wfplug-connect": {
+      "version": "1.18",
+      "architecture": "arm64",
+      "filename": "pool/main/w/wfplug-connect/wfplug-connect_1.18_arm64.deb",
+      "sha256": "f81bd3eb821a2f37b2842d9b1103c3854502a37085e28dada96cdc4265fab2c3",
+      "size": "75984"
+    },
+    "wfplug-cpu": {
+      "version": "1.11",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-cpu/wfplug-cpu_1.11_arm64.deb",
+      "sha256": "cf8bc87a873cd518250ae2b404cddcb5b27154eb65bde0a79475edeec6c778a5",
+      "size": "10776"
+    },
+    "wfplug-cputemp": {
+      "version": "1.11",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-cputemp/wfplug-cputemp_1.11_arm64.deb",
+      "sha256": "18b0c655d9b51217d5e786afbc5f8eecc091ab45e62cc2a3b67630f818f10f65",
+      "size": "14594"
+    },
+    "wfplug-ejecter": {
+      "version": "1.20",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-ejecter/wfplug-ejecter_1.20_arm64.deb",
+      "sha256": "5280c1a338189bf2cf90d87fc3702c2326bef95fbb2a9f09eb2f9d7db7149350",
+      "size": "20824"
+    },
+    "wfplug-gpu": {
+      "version": "1.11",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-gpu/wfplug-gpu_1.11_arm64.deb",
+      "sha256": "16a736a79a4062b6a0d02747f24761c9f0a987896d5ba8123673c8813b6d1819",
+      "size": "11740"
+    },
+    "wfplug-imenu": {
+      "version": "0.15",
+      "architecture": "arm64",
+      "filename": "pool/main/w/wfplug-imenu/wfplug-imenu_0.15_arm64.deb",
+      "sha256": "30c5060aad9716170da72eabfd14b47dcce71a42d1b3a5ec3adeb893257f3574",
+      "size": "28360"
+    },
+    "wfplug-menu": {
+      "version": "1.27",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-menu/wfplug-menu_1.27_arm64.deb",
+      "sha256": "b4e9c73fb15a6d8674924b7c593b57302e94b27cb20637d08bb44ec32c08dee2",
+      "size": "38364"
+    },
+    "wfplug-netman": {
+      "version": "1.19",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-netman/wfplug-netman_1.19_arm64.deb",
+      "sha256": "17bda7ab58b8a4fe350513ca10e8f9ed96ff36d878251f4dfa56ca58acaf67c7",
+      "size": "1303926"
+    },
+    "wfplug-power": {
+      "version": "1.16",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-power/wfplug-power_1.16_arm64.deb",
+      "sha256": "309a285838fb5ebea3a8a5d839707bf6aa8cbf9cae6c8a970a086cc17a00d42e",
+      "size": "15996"
+    },
+    "wfplug-squeek": {
+      "version": "1.11",
+      "architecture": "arm64",
+      "filename": "pool/main/w/wfplug-squeek/wfplug-squeek_1.11_arm64.deb",
+      "sha256": "bb55203950e4922c0b52acd010425001ccde3890d88f78f0f68d7938389e88c4",
+      "size": "12914"
+    },
+    "wfplug-updater": {
+      "version": "1.15",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-updater/wfplug-updater_1.15_arm64.deb",
+      "sha256": "22d5d950c131ce5869336b99df78291420e186f6863a2a55c62102e06f3835c6",
+      "size": "18920"
+    },
+    "wfplug-volumepulse": {
+      "version": "1.20",
+      "architecture": "arm64",
+      "filename": "pool/main/p/pplug-volumepulse/wfplug-volumepulse_1.20_arm64.deb",
+      "sha256": "2c224ca419613e8a4ee2ac7df2bba1aa601f1e84ffd435b5578355b524c46f37",
+      "size": "38840"
+    },
+    "wfplug-wlist": {
+      "version": "0.13",
+      "architecture": "arm64",
+      "filename": "pool/main/w/wfplug-wlist/wfplug-wlist_0.13_arm64.deb",
+      "sha256": "a283b5500b7db7beb7d460556c3dfad9761eeeda34d9b5e9c8604093c03c9c2a",
+      "size": "17366"
+    },
+    "libnma0": {
+      "version": "1.10.6-5+rpt1",
+      "architecture": "arm64",
+      "filename": "pool/main/libn/libnma/libnma0_1.10.6-5+rpt1_arm64.deb",
+      "sha256": "14126a3161b5339185fd37b04f775919fb0d1f0ebc9548713bc01c29f5c9484e",
+      "size": "106664"
+    }
+  },
+  "upstream_meta": {
+    "rpd-wayland-all": {
+      "version": "1.42",
+      "depends": "rpd-wayland-core, rpd-wayland-extras, rpd-theme, rpd-preferences, rpd-utilities, rpd-applications, rpd-developer, rpd-graphics"
+    },
+    "rpd-common": {
+      "version": "1.42",
+      "depends": "lxsession, lightdm, pcmanfm-pi, lxterminal, pi-greeter, rpd-plym-splash, polkitd, pkexec, pishutdown, libfm-modules, gvfs, gvfs-backends, gvfs-fuse, qt5ct, qt5-style-plugins, rpi-gui-nop, gui-pkinst, pprompt, rfkill, mate-polkit-bin, gnome-keyring, desktop-file-utils, raspi-config, pipewire, pipewire-pulse, wireplumber, libspa-0.2-bluetooth, network-manager, wpasupplicant, firmware-brcm80211, nfs-common, fonts-droid-fallback, fonts-noto-mono, qt6ct, gui-runcmd, libpam-gnome-keyring, qt6gtk2, brightnessctl, pipewire-libcamera"
+    },
+    "rpd-wayland-core": {
+      "version": "1.42",
+      "depends": "dconf-gsettings-backend | gsettings-backend, rpd-common, labwc, wf-panel-pi, kanshi, swayidle, wlopm, xsettingsd, swaylock, autotouch, raspi-config, wfplug-menu, wfplug-updater, wfplug-ejecter, wfplug-bluetooth, wfplug-netman, wfplug-volumepulse, wfplug-batt, wfplug-cpu, wfplug-cputemp, wfplug-gpu, wfplug-power, wfplug-clock, wfplug-connect, wfplug-squeek, wfplug-imenu, wfplug-wlist, swaybg, xwayland, wlr-randr, xdg-desktop-portal, xdg-desktop-portal-wlr, xdg-desktop-portal-gtk"
+    },
+    "rpd-wayland-extras": {
+      "version": "1.42",
+      "recommends": "wayvnc, grim, gui-screenshot, squeekboard"
+    },
+    "rpd-theme": {
+      "version": "1.42",
+      "recommends": "pixtrix-theme, pixtrix-icons, fonts-nunito-sans, fonts-liberation2, rpd-wallpaper, rpd-wallpaper-trixie"
+    },
+    "rpd-preferences": {
+      "version": "1.42",
+      "recommends": "rpcc, pipanel, rc-gui, raindrop, rasputin, rpinters, rp-prefapps, cups, cups-pk-helper, pi-printer-support, merp, pished"
+    },
+    "rpd-utilities": {
+      "version": "1.42",
+      "recommends": "agnostics, rp-bookshelf, mousepad, eom, piclone, lxtask, galculator, xarchiver, evince, rpi-connect, rpi-imager, pi-package, piwiz, hunspell-en-gb, hyphen-en-gb, wamerican, wbritish, rpi-userguide, gir1.2-peas-1.0"
+    },
+    "rpd-applications": {
+      "version": "1.42",
+      "recommends": "geany, thonny, vlc, browser-choice, rpi-firefox-mods, rpi-chromium-mods, libwidevinecdm0"
+    },
+    "rpd-developer": {
+      "version": "1.42",
+      "recommends": "libcamera-tools, rpicam-apps, python3-picamera2, python3-pyqt5, python3-opengl, python3-pygame, python3-tk, python3-pgzero, python3-serial, python3-pip, python3-numpy, sense-hat, git, meson, openocd"
+    },
+    "rpd-graphics": {
+      "version": "1.42",
+      "recommends": "gstreamer1.0-x, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-alsa, gstreamer1.0-libav, vulkan-tools, mesa-vulkan-drivers, libgles1, ffmpeg"
+    }
+  }
+}
